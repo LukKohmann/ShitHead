@@ -1,0 +1,160 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as G from "./game.js";
+import { canPlay, requirement } from "./cards.js";
+
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const c = (r, id) => ({ id: id ?? 10000 + Math.floor(Math.random() * 1e6), r, s: "♠" });
+const total = (s) => s.deck.length + s.pile.length + s.burned.length
+  + s.players.reduce((a, p) => a + p.hand.length + p.up.filter(Boolean).length + p.down.filter(Boolean).length, 0);
+
+function setup(n) {
+  const s = G.createRoom("T");
+  for (let i = 0; i < n; i++) G.addPlayer(s, "player" + i + "xxxx", "P" + i);
+  G.startRound(s, s.hostId);
+  return s;
+}
+function startPlaying(s) { for (const p of s.players) G.setReady(s, p.id); }
+
+function simulate(n) {
+  const s = setup(n);
+  // zufällig tauschen
+  for (const p of s.players) if (Math.random() < .7) G.swapCards(s, p.id, p.hand[0].id, p.up[1].id);
+  startPlaying(s);
+  for (let step = 0; step < 3000 && s.phase === "playing"; step++) {
+    const p = s.players[s.current];
+    const src = G.sourceOf(p);
+    if (src === "down") {
+      const idx = pick(p.down.map((x, i) => (x ? i : -1)).filter((i) => i >= 0));
+      G.playDown(s, p.id, idx);
+    } else {
+      const pool = src === "hand" ? p.hand : p.up.filter(Boolean);
+      const ok = pool.filter((x) => canPlay(x.r, s.pile));
+      if (!ok.length) G.pickUp(s, p.id);
+      else {
+        // niedrigste passende Karte, ggf. alle gleichen
+        ok.sort((a, b) => "2345678910JQKA".indexOf(a.r) - "2345678910JQKA".indexOf(b.r));
+        const r = Math.random() < .3 ? pick(ok).r : ok[0].r;
+        const same = pool.filter((x) => x.r === r);
+        G.play(s, p.id, (Math.random() < .6 ? same : [same[0]]).map((x) => x.id));
+      }
+    }
+    assert.equal(total(s), 52, "Karten dürfen nicht verschwinden");
+    if (s.phase === "playing") assert.ok(!s.players[s.current].out, "Aktueller Spieler darf nicht fertig sein");
+    for (const q of s.players) if (s.deck.length && !q.out && s.players[s.current] !== q) assert.ok(q.hand.length >= 3, "mind. 3 Handkarten solange Stapel da");
+  }
+  return s;
+}
+
+test("viele Zufallsrunden laufen sauber durch", () => {
+  let done = 0;
+  for (let i = 0; i < 400; i++) {
+    const s = simulate(2 + (i % 3));
+    if (s.phase === "over") {
+      done++;
+      const places = s.players.map((p) => p.place).sort();
+      assert.deepEqual(places, s.players.map((_, k) => k + 1));
+      assert.equal(s.players.filter((p) => p.shitheads === 1).length, 1);
+    }
+  }
+  assert.ok(done > 380, `nur ${done} Runden beendet`);
+});
+
+test("Regeln: 2, 3, 10 immer; 3 unsichtbar; 7 = 7 oder niedriger", () => {
+  assert.ok(canPlay("4", [c("2")]));
+  assert.ok(!canPlay("8", [c("9")]));
+  assert.ok(canPlay("9", [c("9")]));
+  assert.ok(canPlay("A", [c("K")]));
+  assert.ok(canPlay("2", [c("A")]) && canPlay("3", [c("A")]) && canPlay("10", [c("A")]));
+  assert.ok(!canPlay("8", [c("9"), c("3")]), "3 ist unsichtbar");
+  assert.ok(canPlay("K", [c("9"), c("3")]));
+  assert.ok(canPlay("5", [c("7")]) && canPlay("7", [c("7")]) && !canPlay("8", [c("7")]) && !canPlay("A", [c("7")]));
+  assert.ok(!canPlay("9", [c("7"), c("3")]), "3 auf 7: weiter 7 oder niedriger");
+  assert.ok(canPlay("10", [c("7")]));
+  assert.ok(!canPlay("7", [c("8")]), "7 nur auf 7 oder niedriger");
+  assert.equal(requirement([]).kind, "any");
+});
+
+test("10 verbrennt, Spieler ist nochmal dran, zieht erst danach nach", () => {
+  const s = setup(2);
+  startPlaying(s);
+  const [a, b] = s.players;
+  s.current = 0;
+  a.hand = [c("10", 1), c("5", 2), c("6", 3)];
+  s.pile = [c("K"), c("A")];
+  const deckBefore = s.deck.length;
+  G.play(s, a.id, [1]);
+  assert.equal(s.pile.length, 0);
+  assert.equal(s.players[s.current].id, a.id);
+  assert.equal(a.hand.length, 2, "kein Nachziehen vor dem nächsten Legen");
+  assert.equal(s.deck.length, deckBefore);
+  G.play(s, a.id, [2]);
+  assert.equal(a.hand.length, 3, "jetzt aufgefüllt");
+  assert.equal(s.players[s.current].id, b.id);
+});
+
+test("Vier gleiche verbrennen", () => {
+  const s = setup(2);
+  startPlaying(s);
+  const [a] = s.players;
+  s.current = 0;
+  a.hand = [c("6", 1), c("6", 2), c("9", 3)];
+  s.pile = [c("6"), c("6")];
+  G.play(s, a.id, [1, 2]);
+  assert.equal(s.pile.length, 0);
+  assert.equal(s.players[s.current].id, a.id);
+});
+
+test("8: genau einer setzt aus – auch bei mehreren 8en", () => {
+  const s = setup(3);
+  startPlaying(s);
+  const [a, b, d] = s.players;
+  s.current = 0;
+  a.hand = [c("8", 1), c("8", 2), c("4", 3)];
+  s.pile = [];
+  G.play(s, a.id, [1, 2]);
+  assert.equal(s.players[s.current].id, d.id);
+  assert.notEqual(s.players[s.current].id, b.id);
+});
+
+test("Nicht bedienen → Stapel aufnehmen, dann ist der Nächste dran", () => {
+  const s = setup(2);
+  startPlaying(s);
+  const [a, b] = s.players;
+  s.current = 0;
+  a.hand = [c("4", 1), c("5", 2), c("6", 3)];
+  s.pile = [c("K"), c("A")];
+  assert.throws(() => G.play(s, a.id, [1]), /passt nicht/);
+  G.pickUp(s, a.id);
+  assert.equal(a.hand.length, 5);
+  assert.equal(s.players[s.current].id, b.id);
+  // aufnehmen geht nicht, wenn man legen kann
+  b.hand = [c("2", 7), c("5", 8), c("6", 9)];
+  s.pile = [c("K")];
+  assert.throws(() => G.pickUp(s, b.id), /noch legen/);
+});
+
+test("Verdeckte Karte passt nicht → Stapel + Karte auf die Hand", () => {
+  const s = setup(2);
+  startPlaying(s);
+  const [a, b] = s.players;
+  s.current = 0; s.deck = [];
+  a.hand = []; a.up = [null, null, null]; a.down = [c("4", 1), c("9", 2), null];
+  s.pile = [c("K")];
+  G.playDown(s, a.id, 0);
+  assert.equal(a.hand.length, 2);
+  assert.equal(s.pile.length, 0);
+  assert.equal(s.players[s.current].id, b.id);
+});
+
+test("Tauschen vor dem Start", () => {
+  const s = setup(2);
+  const a = s.players[0];
+  const h = a.hand[0], u = a.up[2];
+  G.swapCards(s, a.id, h.id, u.id);
+  assert.equal(a.up[2], h); assert.ok(a.hand.includes(u));
+  assert.equal(s.phase, "swap");
+  startPlaying(s);
+  assert.equal(s.phase, "playing");
+  assert.throws(() => G.swapCards(s, a.id, a.hand[0].id, a.up[0].id));
+});
