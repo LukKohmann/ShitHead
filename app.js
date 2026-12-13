@@ -127,7 +127,23 @@ function avatar(id, name) {
 }
 
 // ------------------------------------------------------------------ Rendern
+// Neu zeichnen, ohne dass ein Eingabefeld den Fokus verliert (sonst geht am Handy die Tastatur wieder zu)
 function render() {
+  const a = document.activeElement;
+  const keep = a && $app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)
+    ? { sel: a.name ? `${a.tagName.toLowerCase()}[name="${a.name}"]` : null, value: a.value, start: a.selectionStart, end: a.selectionEnd, form: a.form?.dataset.form }
+    : null;
+  renderInner();
+  if (!keep?.sel) return;
+  const el = $app.querySelector(keep.form ? `form[data-form="${keep.form}"] ${keep.sel}` : keep.sel) || $app.querySelector(keep.sel);
+  if (!el) return;
+  el.value = keep.value;
+  el.focus({ preventScroll: true });
+  try { if (keep.start != null) el.setSelectionRange(keep.start, keep.end); } catch {}
+}
+const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+
+function renderInner() {
   anim.rects = snapshotRects();
   const sh = document.querySelector(".sheet");
   const st = sh ? sh.scrollTop : 0;
@@ -470,7 +486,7 @@ function goHome() {
 }
 window.addEventListener("popstate", () => { const r = roomFromUrl(); if (r !== room) r ? goToRoom(r) : goHome(); });
 let resizeT;
-window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(render, 120); });
+window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (!typing()) render(); }, 120); });
 
 $app.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -684,7 +700,7 @@ function fitHand() {
   }
   hand.style.setProperty("--ov", `${ov}px`);
 }
-window.addEventListener("orientationchange", () => setTimeout(render, 250));
+window.addEventListener("orientationchange", () => setTimeout(() => { if (!typing()) render(); }, 250));
 
 if (room && !myName) { room = ""; render(); setTimeout(() => $app.querySelector('input[name="name"]')?.focus(), 0); }
 else { connect(); render(); }
