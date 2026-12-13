@@ -12,7 +12,7 @@ export const RULES = {
 export const SUITS = ["♠", "♥", "♦", "♣"];
 export const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 export const RANK_NAME = { A: "Ass", J: "Bube", Q: "Dame", K: "König" };
-export const RANK_SHORT = { A: "A", J: "B", Q: "D", K: "K" };
+export const RANK_SHORT = { A: "A", J: "J", Q: "D", K: "K" }; // Bube = J (Jack)
 export const isRed = (c) => c.s === "♥" || c.s === "♦";
 export const cardName = (c) => `${RANK_NAME[c.r] ?? c.r} ${c.s}`;
 export const rankName = (r) => RANK_NAME[r] ?? r;
@@ -20,41 +20,78 @@ export const rankName = (r) => RANK_NAME[r] ?? r;
 const ORDER = { "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "10": 10, J: 11, Q: 12, K: 13, A: 14 };
 export const rankValue = (r) => ORDER[r];
 
-export const ALWAYS = new Set(["2", "3", "10"]); // gehen immer
+// ---------------------------------------------------------------- Sonderfunktionen
+// Der Gastgeber kann jeder Karte eine dieser Funktionen geben und sie an-/ausschalten.
+export const FUNCTIONS = {
+  none: { name: "Keine", text: "Normale Karte." },
+  reset: { name: "Neustart", text: "Geht immer. Danach ist wieder alles erlaubt.", always: true },
+  invisible: { name: "Unsichtbar", text: "Geht immer. Es gilt die Karte darunter.", always: true },
+  burn: { name: "Verbrennen", text: "Geht immer. Stapel wird verbrannt, du bist nochmal dran.", always: true },
+  lower: { name: "Gleich oder niedriger", text: "Der Nächste muss diese Karte oder niedriger legen." },
+  skip: { name: "Aussetzen", text: "Der Nächste setzt aus (auch bei mehreren nur einer)." },
+  reverse: { name: "Richtungswechsel", text: "Die Spielrichtung dreht sich. Zu zweit bist du dann nochmal dran." },
+};
 
-// Oberste „sichtbare“ Karte: 3er sind unsichtbar
-export function effectiveTop(pile) {
-  for (let i = pile.length - 1; i >= 0; i--) if (pile[i].r !== "3") return pile[i];
+export function defaultSettings() {
+  return {
+    fx: {
+      "2": { fn: "reset", on: true },
+      "3": { fn: "invisible", on: true },
+      "7": { fn: "lower", on: true },
+      "8": { fn: "skip", on: true },
+      "9": { fn: "reverse", on: true },
+      "10": { fn: "burn", on: true },
+    },
+    four: true, // 4 gleiche hintereinander verbrennen den Stapel
+  };
+}
+
+// Eingehende Einstellungen prüfen und säubern
+export function cleanSettings(raw) {
+  const out = { fx: {}, four: raw?.four !== false };
+  for (const r of RANKS) {
+    const e = raw?.fx?.[r];
+    if (!e || !FUNCTIONS[e.fn] || e.fn === "none") continue;
+    out.fx[r] = { fn: e.fn, on: e.on !== false };
+  }
+  return out;
+}
+
+// Aktive Funktion einer Karte (null = normale Karte oder ausgeschaltet)
+export function fnOf(rank, cfg) {
+  const e = cfg?.fx?.[rank];
+  return e && e.on && e.fn !== "none" ? e.fn : null;
+}
+
+// Oberste „sichtbare“ Karte: unsichtbare Karten werden übersprungen
+export function effectiveTop(pile, cfg) {
+  for (let i = pile.length - 1; i >= 0; i--) if (fnOf(pile[i].r, cfg) !== "invisible") return pile[i];
   return null;
 }
 
 // Was muss als Nächstes gelegt werden?
-export function requirement(pile) {
-  const top = effectiveTop(pile);
-  if (!top || top.r === "2") return { kind: "any" };
-  if (top.r === "7") return { kind: "max", r: "7" };
+export function requirement(pile, cfg) {
+  const top = effectiveTop(pile, cfg);
+  if (!top) return { kind: "any" };
+  const fn = fnOf(top.r, cfg);
+  if (fn === "reset") return { kind: "any" };
+  if (fn === "lower") return { kind: "max", r: top.r };
   return { kind: "min", r: top.r };
 }
 
-export function canPlay(rank, pile) {
-  if (ALWAYS.has(rank)) return true;
-  const req = requirement(pile);
+export const alwaysPlayable = (rank, cfg) => !!FUNCTIONS[fnOf(rank, cfg)]?.always;
+
+export function canPlay(rank, pile, cfg) {
+  if (alwaysPlayable(rank, cfg)) return true;
+  const req = requirement(pile, cfg);
   if (req.kind === "any") return true;
-  if (req.kind === "max") return rankValue(rank) <= 7;
+  if (req.kind === "max") return rankValue(rank) <= rankValue(req.r);
   return rankValue(rank) >= rankValue(req.r);
 }
 
-export function requirementText(pile) {
-  const req = requirement(pile);
+export function requirementText(pile, cfg) {
+  const req = requirement(pile, cfg);
   if (req.kind === "any") return "Alles geht";
-  if (req.kind === "max") return "7 oder niedriger";
+  if (req.kind === "max") return `${rankName(req.r)} oder niedriger`;
   return `${rankName(req.r)} oder höher`;
 }
-
-export const SPECIAL = {
-  "2": "Neustart – danach geht alles",
-  "3": "Unsichtbar – es gilt die Karte darunter",
-  "7": "Der Nächste muss 7 oder niedriger legen",
-  "8": "Der Nächste setzt aus",
-  "10": "Stapel wird verbrannt – du bist nochmal dran",
-};

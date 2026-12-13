@@ -1,5 +1,5 @@
 // Reine Spiellogik für Shithead – kein Netzwerk, dadurch lokal testbar.
-import { RULES, SUITS, RANKS, canPlay, cardName, rankName } from "./cards.js";
+import { RULES, SUITS, RANKS, canPlay, cardName, rankName, fnOf, defaultSettings, cleanSettings } from "./cards.js";
 
 export class GameError extends Error {}
 const fail = (msg) => { throw new GameError(msg); };
@@ -21,7 +21,7 @@ function shuffle(arr) {
 export function createRoom(code) {
   return {
     code, phase: "lobby", hostId: null, players: [], deck: [], pile: [], burned: [],
-    nextId: 1, round: 0, current: 0, order: [], starter: null,
+    nextId: 1, round: 0, current: 0, dir: 1, order: [], starter: null, settings: defaultSettings(),
     last: null, lastN: 0, log: [], logN: 0, lastActivity: now(),
   };
 }
@@ -104,7 +104,8 @@ export function startRound(s, by) {
     p.hand = s.deck.splice(0, RULES.HAND);
     p.ready = false; p.out = false; p.place = null;
   }
-  s.pile = []; s.burned = []; s.order = []; s.last = null;
+  s.pile = []; s.burned = []; s.order = []; s.last = null; s.dir = 1;
+  if (!s.settings) s.settings = defaultSettings();
   s.round++;
   s.phase = "swap";
   log(s, `Runde ${s.round}: Tausch deine besten Karten nach vorne!`, "big");
@@ -116,6 +117,12 @@ export function backToLobby(s, by) {
   s.deck = []; s.pile = []; s.burned = []; s.order = []; s.last = null;
   for (const p of s.players) Object.assign(p, { hand: [], up: [], down: [], ready: false, out: false, place: null, gone: false, shitheads: 0 });
   log(s, "Zurück in der Lobby.");
+}
+
+export function setRules(s, by, raw) {
+  if (by !== s.hostId) fail("Nur der Gastgeber kann die Regeln ändern.");
+  if (s.phase !== "lobby" && s.phase !== "over") fail("Regeln kann man nur zwischen den Runden ändern.");
+  s.settings = cleanSettings(raw);
 }
 
 // ---------------------------------------------------------------- Tauschphase
@@ -166,7 +173,7 @@ function refill(s, p) {
 function nextIndex(s, from) {
   const n = s.players.length;
   for (let k = 1; k <= n; k++) {
-    const i = (from + k) % n;
+    const i = (((from + k * (s.dir || 1)) % n) + n) % n;
     if (inGame(s.players[i])) return i;
   }
   return from;
@@ -177,7 +184,7 @@ function advance(s, skip) {
   if (skip) {
     const skipped = s.players[i];
     i = nextIndex(s, i);
-    log(s, `⏭ ${skipped.name} setzt aus.`, "skip");
+    if (skipped.id !== cur(s).id) log(s, `⏭ ${skipped.name} setzt aus.`, "skip");
   }
   s.current = i;
 }
@@ -198,12 +205,13 @@ function checkOver(s) {
 
 const fourOnTop = (pile) => pile.length >= 4 && pile.slice(-4).every((c) => c.r === pile[pile.length - 1].r);
 
-function afterPlay(s, p, rank, count) {
-  const burn = rank === "10" || fourOnTop(s.pile);
+function afterPlay(s, p, rank) {
+  const fn = fnOf(rank, s.settings);
+  const burn = fn === "burn" || (s.settings.four && fourOnTop(s.pile));
   if (burn) {
     s.burned.push(...s.pile);
     s.pile = [];
-    log(s, rank === "10" ? `🔥 Verbrannt! ${p.name} ist nochmal dran.` : `🔥 Vier ${rankName(rank)}! Verbrannt – ${p.name} ist nochmal dran.`, "burn");
+    log(s, fn === "burn" ? `🔥 Verbrannt! ${p.name} ist nochmal dran.` : `🔥 Vier ${rankName(rank)}! Verbrannt – ${p.name} ist nochmal dran.`, "burn");
   }
   if (!cardCount(p) && !s.deck.length) {
     p.out = true;
@@ -211,7 +219,7 @@ function afterPlay(s, p, rank, count) {
     p.place = s.order.length;
     log(s, `🎉 ${p.name} ist fertig – Platz ${p.place}!`, "good");
     if (checkOver(s)) return;
-    return advance(s, rank === "8" && !burn);
+    return advance(s, !burn && turnEffect(s, fn));
   }
   if (burn) {
     // Nochmal dran – nur wenn die Hand leer ist, wird schon jetzt nachgezogen
@@ -219,7 +227,19 @@ function afterPlay(s, p, rank, count) {
     return;
   }
   refill(s, p);
-  advance(s, rank === "8");
+  advance(s, turnEffect(s, fn));
+}
+
+// Aussetzen / Richtungswechsel. Gibt true zurück, wenn der Nächste übersprungen wird.
+function turnEffect(s, fn) {
+  if (fn === "skip") return true;
+  if (fn === "reverse") {
+    s.dir *= -1;
+    const two = s.players.filter(inGame).length === 2;
+    log(s, two ? "🔄 Richtungswechsel – zu zweit heißt das: nochmal dran!" : `🔄 Richtungswechsel!`, "skip");
+    return two; // zu zweit wirkt die Umkehr wie Aussetzen
+  }
+  return false;
 }
 
 export function play(s, pid, ids) {
@@ -233,7 +253,7 @@ export function play(s, pid, ids) {
   if (cards.some((c) => !c)) fail(src === "up" ? "Erst die Hand, dann die offenen Karten." : "Diese Karte hast du nicht auf der Hand.");
   const rank = cards[0].r;
   if (cards.some((c) => c.r !== rank)) fail("Mehrere Karten nur, wenn sie gleich sind.");
-  if (!canPlay(rank, s.pile)) fail("Die passt nicht.");
+  if (!canPlay(rank, s.pile, s.settings)) fail("Die passt nicht.");
   for (const c of cards) {
     if (src === "hand") p.hand.splice(p.hand.indexOf(c), 1);
     else p.up[p.up.indexOf(c)] = null;
@@ -241,7 +261,7 @@ export function play(s, pid, ids) {
   }
   mark(s, "play", pid, { ids: cards.map((c) => c.id), src });
   log(s, `${p.name} legt ${cards.length > 1 ? `${cards.length}× ` : ""}${rankName(rank)}${src === "up" ? " (offen)" : ""}.`, "play");
-  afterPlay(s, p, rank, cards.length);
+  afterPlay(s, p, rank);
 }
 
 export function playDown(s, pid, idx) {
@@ -251,11 +271,11 @@ export function playDown(s, pid, idx) {
   const c = p.down[idx];
   if (!c) fail("Da liegt keine Karte.");
   p.down[idx] = null;
-  if (canPlay(c.r, s.pile)) {
+  if (canPlay(c.r, s.pile, s.settings)) {
     s.pile.push(c);
     mark(s, "play", pid, { ids: [c.id], src: "down", idx });
     log(s, `🎲 ${p.name} deckt ${cardName(c)} auf – passt!`, "play");
-    afterPlay(s, p, c.r, 1);
+    afterPlay(s, p, c.r);
   } else {
     const n = s.pile.length;
     p.hand.push(...s.pile, c);
@@ -272,7 +292,7 @@ export function pickUp(s, pid) {
   const src = sourceOf(p);
   if (src === "down") fail("Tippe eine deiner verdeckten Karten an.");
   const pool = src === "hand" ? p.hand : ups(p);
-  if (pool.some((c) => canPlay(c.r, s.pile))) fail("Du kannst noch legen.");
+  if (pool.some((c) => canPlay(c.r, s.pile, s.settings))) fail("Du kannst noch legen.");
   if (!s.pile.length) fail("Der Stapel ist leer.");
   const n = s.pile.length;
   p.hand.push(...s.pile);
@@ -288,6 +308,7 @@ export function viewFor(s, pid, online = new Set()) {
   const me = P(s, pid);
   return {
     code: s.code, phase: s.phase, hostId: s.hostId, you: pid, round: s.round,
+    settings: s.settings ?? defaultSettings(), dir: s.dir ?? 1,
     players: s.players.map((p) => ({
       id: p.id, name: p.name, online: online.has(p.id), gone: p.gone, out: p.out, place: p.place,
       ready: p.ready, shitheads: p.shitheads, handCount: p.hand.length,

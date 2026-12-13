@@ -8,7 +8,9 @@ Das Kartenspiel für 2–4 Spieler im Browser. Läuft komplett auf Cloudflare (W
 - Solange der Nachziehstapel reicht, wird nach dem Zug auf 3 Handkarten aufgefüllt.
 - Wer nicht legen kann, nimmt den ganzen Stapel auf – dann ist der Nächste dran.
 - Reihenfolge: Hand → offene Karten (wenn Nachziehstapel leer) → verdeckte Karten (blind; passt die Karte nicht, kommt sie mit dem Stapel auf die Hand).
-- **2** geht immer, danach geht alles · **3** geht immer, ist unsichtbar · **7** der Nächste muss 7 oder niedriger · **8** der Nächste setzt aus (auch bei mehreren 8en nur einer) · **10** geht immer, verbrennt den Stapel, nochmal dran · **4 gleiche** hintereinander verbrennen ebenfalls.
+- Sonderkarten (Standard, vom Gastgeber in der Lobby unter „Sonderkarten einstellen“ frei änderbar – jede Karte bekommt eine Funktion und einen An/Aus-Schalter):
+  **2** Neustart · **3** unsichtbar · **7** Nächster muss 7 oder niedriger · **8** Nächster setzt aus (auch bei mehreren nur einer) · **9** Richtungswechsel (zu zweit: nochmal dran) · **10** verbrennt den Stapel, nochmal dran · **4 gleiche** hintereinander verbrennen (abschaltbar).
+- Mehrere gleiche Karten: Antippen wählt automatisch alle gleichen aus. Handkarten lassen sich seitlich ziehen, um sie umzusortieren („Auto-Sortieren“ stellt die Standard-Sortierung wieder her).
 - Nach einer 10 / einem Vierling legt man erst nochmal, dann wird nachgezogen.
 - Gespielt wird, bis nur noch einer Karten hat: der Shithead. Er fängt die nächste Runde an.
 

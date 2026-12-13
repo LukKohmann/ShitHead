@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as G from "./game.js";
-import { canPlay, requirement } from "./cards.js";
+import { canPlay as cp, requirement as rq, defaultSettings } from "./cards.js";
+const CFG = defaultSettings();
+const canPlay = (r, pile, cfg = CFG) => cp(r, pile, cfg);
+const requirement = (pile, cfg = CFG) => rq(pile, cfg);
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const c = (r, id) => ({ id: id ?? 10000 + Math.floor(Math.random() * 1e6), r, s: "♠" });
@@ -16,8 +19,11 @@ function setup(n) {
 }
 function startPlaying(s) { for (const p of s.players) G.setReady(s, p.id); }
 
-function simulate(n) {
-  const s = setup(n);
+function simulate(n, cfg) {
+  const s = G.createRoom("T");
+  for (let i = 0; i < n; i++) G.addPlayer(s, "player" + i + "xxxx", "P" + i);
+  if (cfg) G.setRules(s, s.hostId, cfg);
+  G.startRound(s, s.hostId);
   // zufällig tauschen
   for (const p of s.players) if (Math.random() < .7) G.swapCards(s, p.id, p.hand[0].id, p.up[1].id);
   startPlaying(s);
@@ -29,7 +35,7 @@ function simulate(n) {
       G.playDown(s, p.id, idx);
     } else {
       const pool = src === "hand" ? p.hand : p.up.filter(Boolean);
-      const ok = pool.filter((x) => canPlay(x.r, s.pile));
+      const ok = pool.filter((x) => canPlay(x.r, s.pile, s.settings));
       if (!ok.length) G.pickUp(s, p.id);
       else {
         // niedrigste passende Karte, ggf. alle gleichen
@@ -157,4 +163,51 @@ test("Tauschen vor dem Start", () => {
   startPlaying(s);
   assert.equal(s.phase, "playing");
   assert.throws(() => G.swapCards(s, a.id, a.hand[0].id, a.up[0].id));
+});
+
+test("Zufallsrunden auch mit umgestellten Regeln", () => {
+  const cfgs = [
+    { fx: {}, four: false },
+    { fx: { "5": { fn: "burn", on: true }, K: { fn: "lower", on: true }, "4": { fn: "reverse", on: true }, A: { fn: "invisible", on: true } }, four: true },
+    { fx: { "2": { fn: "reset", on: false }, "9": { fn: "reverse", on: true } }, four: true },
+  ];
+  for (let i = 0; i < 300; i++) {
+    const s = simulate(2 + (i % 3), cfgs[i % 3]);
+    if (s.phase === "over") assert.equal(s.players.filter((p) => p.shitheads === 1).length, 1);
+  }
+});
+
+test("Einstellungen: Funktion ausschalten und umverteilen", () => {
+  const off = { fx: { "8": { fn: "skip", on: false }, "10": { fn: "burn", on: true }, "5": { fn: "lower", on: true } }, four: false };
+  assert.ok(!cp("2", [c("A")], off), "2 ohne Funktion geht nicht mehr immer");
+  assert.ok(cp("10", [c("A")], off));
+  assert.ok(cp("4", [c("5")], off) && !cp("6", [c("5")], off), "5 = gleich oder niedriger");
+  const s = setup(3);
+  assert.throws(() => G.setRules(s, s.players[1].id, off), /Gastgeber/);
+});
+
+test("9 = Richtungswechsel; zu zweit nochmal dran; Vierling verbrennt trotzdem", () => {
+  let s = setup(3);
+  startPlaying(s);
+  let [a, b, d] = s.players;
+  s.current = 0;
+  a.hand = [c("9", 1), c("4", 2), c("5", 3)];
+  s.pile = [];
+  G.play(s, a.id, [1]);
+  assert.equal(s.players[s.current].id, d.id, "Richtung gedreht: der vorherige ist dran");
+  // zu zweit
+  s = setup(2);
+  startPlaying(s);
+  [a, b] = s.players;
+  s.current = 0;
+  a.hand = [c("9", 1), c("4", 2), c("5", 3)];
+  s.pile = [];
+  G.play(s, a.id, [1]);
+  assert.equal(s.players[s.current].id, a.id, "zu zweit wieder dran");
+  // vier 9en verbrennen
+  a.hand = [c("9", 11), c("9", 12), c("9", 13), c("6", 14)];
+  s.pile = [c("9")];
+  G.play(s, a.id, [11, 12, 13]);
+  assert.equal(s.pile.length, 0);
+  assert.equal(s.players[s.current].id, a.id);
 });

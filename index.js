@@ -91,6 +91,7 @@ export class GameRoom extends DurableObject {
           case "leave": G.leave(s, pid); break;
           case "kick": G.kick(s, pid, msg.target); break;
           case "lobby": G.backToLobby(s, pid); break;
+          case "rules": G.setRules(s, pid, msg.settings); break;
           case "swap": G.swapCards(s, pid, Number(msg.hand), Number(msg.up)); break;
           case "ready": G.setReady(s, pid, msg.ready !== false); break;
           case "play": G.play(s, pid, Array.isArray(msg.ids) ? msg.ids.map(Number) : []); break;

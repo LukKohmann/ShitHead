@@ -1,4 +1,4 @@
-import { GAME_NAME, RULES, SPECIAL, canPlay, cardName, rankName, requirementText, rankValue } from "./cards.js";
+import { GAME_NAME, RULES, RANKS, FUNCTIONS, canPlay as canPlayCfg, fnOf, alwaysPlayable, defaultSettings, rankName, requirementText, rankValue } from "./cards.js";
 import { cardFaceSVG } from "./cardart.js";
 
 // ------------------------------------------------------------------ Grundlagen
@@ -24,7 +24,9 @@ const touchUI = matchMedia("(pointer: coarse)").matches;
 let room = roomFromUrl();
 let ws = null, wsOpen = false, retry = 0, everConnected = false;
 let S = null, lastLogN = null;
-const ui = { sheet: null, sel: new Set(), swapPick: null };
+const ui = { sheet: null, sel: new Set(), swapPick: null, order: [], custom: false, draft: null };
+const cfg = () => S?.settings ?? defaultSettings();
+const canPlay = (r, pile) => canPlayCfg(r, pile, cfg());
 const anim = { lastN: 0, fresh: null, rects: null, seenHand: null };
 const COLORS = ["#f2c14e", "#7fd1c7", "#f28c6b", "#b59cf5"];
 
@@ -52,7 +54,7 @@ function onState(st) {
   S = st;
   const fresh = lastLogN == null ? [] : st.log.filter((l) => l.n > lastLogN);
   lastLogN = st.log.length ? st.log[st.log.length - 1].n : (lastLogN ?? 0);
-  for (const l of fresh) if (["good", "bad", "big", "win", "burn", "skip"].includes(l.kind)) toast(l.text, l.kind);
+  anim.freshLog = fresh.filter((l) => !l.to && ["good", "bad", "big", "win", "burn", "skip", "play"].includes(l.kind)).length > 0;
   anim.fresh = st.last && st.last.n !== anim.lastN && anim.lastN ? st.last : null;
   if (st.last) anim.lastN = st.last.n;
   if (fresh.some((l) => l.kind === "burn")) anim.burn = true;
@@ -71,6 +73,23 @@ const isHost = () => S?.hostId === pid;
 const myTurn = () => S?.phase === "playing" && S.current === pid;
 const colorOf = (id) => COLORS[Math.max(0, S.players.findIndex((p) => p.id === id)) % COLORS.length];
 const byRank = (a, b) => rankValue(a.r) - rankValue(b.r) || a.s.localeCompare(b.s);
+// Standard-Sortierung: normale Karten aufsteigend, Karten die immer gehen (z. B. 2, 3, 10) rechts gesammelt
+const sortKey = (c) => (alwaysPlayable(c.r, cfg()) ? 100 : 0) + rankValue(c.r);
+const bySmart = (a, b) => sortKey(a) - sortKey(b) || a.s.localeCompare(b.s);
+
+// Handkarten in der Reihenfolge des Spielers (frei sortierbar) – neue Karten kommen an ihre sortierte Stelle
+function orderedHand() {
+  const hand = S.hand.slice();
+  if (!ui.custom) { const out = hand.sort(bySmart); ui.order = out.map((c) => c.id); return out; }
+  const byId = new Map(hand.map((c) => [c.id, c]));
+  const out = ui.order.filter((id) => byId.has(id)).map((id) => byId.get(id));
+  for (const c of hand.filter((x) => !ui.order.includes(x.id)).sort(bySmart)) {
+    const at = out.findIndex((x) => bySmart(c, x) < 0);
+    out.splice(at < 0 ? out.length : at, 0, c);
+  }
+  ui.order = out.map((c) => c.id);
+  return out;
+}
 
 function source() {
   const m = me();
@@ -112,6 +131,7 @@ function render() {
   anim.rects = snapshotRects();
   const sh = document.querySelector(".sheet");
   const st = sh ? sh.scrollTop : 0;
+  const hadSheet = !!sh;
   if (!room) $app.innerHTML = homeView();
   else if (!S) $app.innerHTML = `<div class="screen"><div class="home"><h1 class="mark">Shithead</h1><p class="tag">${everConnected ? "Lade Tisch …" : "Verbinde …"}</p></div></div>`;
   else if (S.phase === "lobby") $app.innerHTML = lobbyView();
@@ -119,10 +139,11 @@ function render() {
   $app.insertAdjacentHTML("beforeend", sheetView());
   if (room && S && !wsOpen) $app.insertAdjacentHTML("beforeend", `<div class="conn">Verbindung weg – verbinde neu …</div>`);
   const sh2 = document.querySelector(".sheet");
-  if (sh2) sh2.scrollTop = st;
+  if (sh2) { sh2.scrollTop = st; if (hadSheet) sh2.style.animation = "none"; } // nur beim Öffnen einblenden
   if (anim.fresh) { flyMoves(anim.fresh, anim.rects); anim.fresh = null; }
   if (anim.burn) { $app.querySelector(".pilebox")?.classList.add("burning"); anim.burn = false; }
   anim.seenHand = new Set(S?.hand?.map((c) => c.id) ?? []);
+  fitHand();
 }
 
 function homeView() {
@@ -161,6 +182,7 @@ function lobbyView() {
         <span class="dot ${p.online ? "" : "off"}"></span>${p.id === S.hostId ? `<span class="badge">Gastgeber</span>` : ""}
         ${isHost() && p.id !== pid ? `<button class="x" data-act="kick" data-id="${p.id}" aria-label="${esc(p.name)} entfernen">✕</button>` : ""}</li>`).join("")}</ul>
       ${!inRoom ? `<form data-form="joinlobby" class="row"><input class="text grow" name="name" maxlength="16" value="${esc(myName)}" placeholder="Dein Name" required><button class="btn gold">Hinsetzen</button></form>` : ""}
+      <div class="rulesum">${rulesSummary()}<button class="btn ghost mini" data-act="settings">${isHost() ? "Sonderkarten einstellen" : "Ansehen"}</button></div>
       ${isHost()
         ? `<button class="btn gold block" data-act="start" ${n < RULES.MIN_PLAYERS ? "disabled" : ""}>Karten austeilen</button>
            ${n < RULES.MIN_PLAYERS ? `<p class="hint">Teile den Link – ab ${RULES.MIN_PLAYERS} Spielern geht's los.</p>` : ""}`
@@ -227,7 +249,7 @@ function statusLine() {
     return { big: "Tausch deine besten Karten nach vorne", sub: "Tippe eine Handkarte und dann eine offene Karte, um sie zu tauschen. Dann „Bereit“.", mine: true };
   }
   if (S.phase === "over") return { big: "Runde vorbei!" };
-  const req = requirementText(S.pile);
+  const req = requirementText(S.pile, cfg());
   if (!myTurn()) return { big: `${pname(S.current)} ist dran`, sub: `Gefordert: ${req}` };
   const src = source();
   if (src === "down") return { big: "Blind spielen!", sub: `Tippe eine verdeckte Karte – Glückssache. Gefordert: ${req}`, mine: true };
@@ -236,7 +258,7 @@ function statusLine() {
 }
 
 function handHTML() {
-  const cards = S.hand.slice().sort(byRank);
+  const cards = orderedHand();
   const n = cards.length;
   const src = source();
   const fresh = anim.seenHand;
@@ -247,7 +269,7 @@ function handHTML() {
     const isNew = fresh && !fresh.has(c.id);
     const act = swapTap ? "swapHand" : ok ? "pickCard" : "";
     return face(c, `h ${sel ? "sel" : ""} ${ok || swapTap ? "tap" : ""} ${myTurn() && src === "hand" && !ok ? "dim" : ""} ${isNew ? "drawn" : ""}`,
-      `${act ? `data-act="${act}" role="button" tabindex="0"` : ""} data-id="${c.id}" style="--i:${i};--n:${n}"`);
+      `${act ? `data-act="${act}" role="button" tabindex="0"` : ""} data-id="${c.id}" data-hand="1" style="--i:${i};--n:${n}"`);
   }).join("");
 }
 
@@ -263,7 +285,8 @@ function tableView() {
     return face(c, `p ${c.r === "3" && i === arr.length - 1 ? "ghost" : ""}`, `style="transform:translate(${dx}px, ${-i}px) rotate(${rot}deg)"`);
   }).join("");
   const top = pile[pile.length - 1];
-  const special = top && SPECIAL[top.r];
+  const topFn = top && fnOf(top.r, cfg());
+  const special = topFn && FUNCTIONS[topFn].text;
 
   const selTypes = [...ui.sel].map((id) => [...S.hand, ...(mine?.up ?? [])].find((c) => c && c.id === id)).filter(Boolean);
   let actions = "";
@@ -271,9 +294,11 @@ function tableView() {
     ? `<button class="btn ghost" data-act="unready">Doch noch tauschen</button>`
     : `<button class="btn gold" data-act="ready">Bereit</button>`;
   if (myTurn()) {
-    if (selTypes.length) actions += `<button class="btn gold" data-act="play">${selTypes.length > 1 ? `${selTypes.length}× ` : ""}${esc(rankName(selTypes[0].r))} legen</button>`;
+    if (selTypes.length) actions += `<button class="btn gold" data-act="play">${selTypes.length > 1 ? `${selTypes.length}× ` : ""}${esc(rankName(selTypes[0].r))} legen</button>
+      <button class="btn ghost mini" data-act="clearSel">Abwählen</button>`;
     if (mustPickUp()) actions += `<button class="btn hot" data-act="pickUp">Stapel aufnehmen (${S.pileCount})</button>`;
   }
+  if (ui.custom && S.hand.length > 1 && S.phase !== "over") actions += `<button class="btn ghost mini" data-act="autosort">Auto-Sortieren</button>`;
   if (S.phase === "over") actions += isHost() ? `<button class="btn gold" data-act="start">Nächste Runde</button>` : `<span class="hint light">Warte auf ${esc(pname(S.hostId))} …</span>`;
 
   const canDrop = myTurn() && ui.sel.size > 0;
@@ -290,13 +315,13 @@ function tableView() {
           ${pileHTML || `<span class="pc gap"></span>`}
           <span class="cnt">${S.pileCount ? `${S.pileCount} im Stapel` : "leer"}</span>
         </button>
-        <div class="burned" title="Verbrannt">🔥 ${S.burnedCount}</div>
+        <div class="side"><div class="dirind" title="Spielrichtung">${S.dir === -1 ? "↺" : "↻"}</div><div class="burned" title="Verbrannt">🔥 ${S.burnedCount}</div></div>
       </div>
       <div class="status ${status.mine ? "mine" : ""} ${status.bad ? "bad" : ""}">
         <div class="big">${esc(status.big)}</div>
         ${status.sub ? `<div class="sub">${esc(status.sub)}</div>` : ""}
         ${special && S.phase === "playing" ? `<div class="special">${esc(rankName(top.r))}: ${esc(special)}</div>` : ""}
-        <div class="ticker">${lastLog}</div>
+        <div class="ticker ${anim.freshLog ? "fresh" : ""}">${lastLog}</div>
       </div>
     </div>
     ${mine ? `<section class="seat me ${myTurn() ? "turn" : ""} ${mine.out ? "out" : ""}" data-seat="${pid}">
@@ -304,8 +329,8 @@ function tableView() {
         ${mine.place ? `<span class="tag place ${mine.place === S.players.length ? "loser" : ""}">${mine.place === S.players.length ? "💩 Shithead" : `${mine.place}. Platz`}</span>` : ""}</div>
       <div class="tcards">${tableCards(mine, true)}</div>
       <div class="hand" style="--n:${S.hand.length}">${handHTML()}</div>
-    </section>` : `<section class="seat me"><div class="who"><span class="nm">Du schaust zu</span></div></section>`}
-    <div class="actions">${actions}</div>
+      <div class="actions">${actions}</div>
+    </section>` : `<section class="seat me"><div class="who"><span class="nm">Du schaust zu</span></div><div class="actions">${actions}</div></section>`}
   </div>
   <div class="rotate"><div><span class="phone">📱</span><p>Dreh dein Handy quer – dann siehst du den ganzen Tisch.</p><button class="btn gold" data-act="portraitok">Hochkant weiterspielen</button></div></div>`;
 }
@@ -356,6 +381,7 @@ function sheetView() {
   if (!ui.sheet) return "";
   if (ui.sheet.type === "rules") return wrap(rulesSheet());
   if (ui.sheet.type === "menu") return wrap(menuSheet());
+  if (ui.sheet.type === "settings") return wrap(settingsSheet());
   return "";
 }
 const wrap = (inner) => `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${inner}</div></div>`;
@@ -373,9 +399,43 @@ function resultSheet() {
     <button class="btn ghost" data-act="closeResult">Tisch ansehen</button>`;
 }
 
+function rulesSummary() {
+  const c = cfg();
+  const list = RANKS.filter((r) => fnOf(r, c)).map((r) => `<span class="chip"><b>${esc(r === "J" ? "J" : rankName(r))}</b> ${esc(FUNCTIONS[fnOf(r, c)].name)}</span>`);
+  if (c.four) list.push(`<span class="chip"><b>4×</b> gleiche verbrennen</span>`);
+  return `<div class="chips">${list.join("") || `<span class="hint">Keine Sonderkarten</span>`}</div>`;
+}
+
+// Einstellungen: pro Karte Funktion (Regel A) + Schalter (Regel B)
+function settingsSheet() {
+  const edit = isHost() && (S.phase === "lobby" || S.phase === "over");
+  const d = edit ? (ui.draft ??= JSON.parse(JSON.stringify(cfg()))) : cfg();
+  const rows = RANKS.map((r) => {
+    const e = d.fx[r] ?? { fn: "none", on: true };
+    const on = e.on && e.fn !== "none";
+    const opts = Object.entries(FUNCTIONS).map(([k, f]) => `<option value="${k}" ${k === e.fn ? "selected" : ""}>${esc(f.name)}</option>`).join("");
+    return `<div class="srow ${on ? "" : "off"}">
+      <span class="rk">${esc(r === "J" ? "J" : r === "Q" ? "D" : r)}<small>${esc(rankName(r) !== r ? rankName(r) : "")}</small></span>
+      ${edit ? `<select data-fx="${r}" aria-label="Funktion für ${esc(rankName(r))}">${opts}</select>` : `<span class="fnname">${esc(FUNCTIONS[e.fn]?.name ?? "Keine")}</span>`}
+      <button class="switch ${on ? "on" : ""}" ${edit && e.fn !== "none" ? `data-act="fxToggle" data-r="${r}"` : "disabled"} role="switch" aria-checked="${on}" aria-label="${esc(rankName(r))} an/aus"><i></i></button>
+      <span class="fdesc">${e.fn !== "none" ? esc(FUNCTIONS[e.fn].text) : ""}</span>
+    </div>`;
+  }).join("");
+  return `<h3>Sonderkarten</h3>
+    <p class="hint">${edit ? "Lege für jede Karte fest, was sie kann – und schalte die Funktion an oder aus." : "So sind die Sonderkarten an diesem Tisch eingestellt."}</p>
+    <div class="settings">${rows}
+      <div class="srow ${d.four ? "" : "off"}"><span class="rk">4×</span><span class="fnname">Vier gleiche verbrennen</span>
+        <button class="switch ${d.four ? "on" : ""}" ${edit ? `data-act="fourToggle"` : "disabled"} role="switch" aria-checked="${d.four}" aria-label="Vier gleiche verbrennen an/aus"><i></i></button>
+        <span class="fdesc">Liegen 4 gleiche hintereinander, wird der Stapel verbrannt.</span></div>
+    </div>
+    ${edit ? `<div class="row"><button class="btn gold grow" data-act="rulesSave">Speichern</button><button class="btn ghost" data-act="rulesReset">Standard</button></div>` : ""}
+    <button class="btn ghost" data-act="close">${edit ? "Abbrechen" : "Schließen"}</button>`;
+}
+
 function menuSheet() {
   return `<h3>Tisch ${esc(S.code)}</h3>
     <button class="btn gold block" data-act="share">Einladungslink teilen</button>
+    <button class="btn ghost block" data-act="settings">${isHost() && (S.phase === "lobby" || S.phase === "over") ? "Sonderkarten einstellen" : "Sonderkarten ansehen"}</button>
     ${isHost() ? `<button class="btn ghost block" data-act="lobbyconfirm">Spiel beenden &amp; zur Lobby</button>` : ""}
     <button class="btn ghost block" data-act="exit">Zur Startseite</button>
     ${isHost() ? `<p class="hint">Ist jemand weg? Als Gastgeber tippst du auf seinen Namen, um ihn aus der Runde zu nehmen.</p>` : ""}
@@ -389,13 +449,10 @@ function rulesSheet() {
     <p><b>Legen:</b> Gleich oder höher als die oberste Karte (Ass ist am höchsten). Mehrere gleiche Karten darfst du zusammen legen. Danach auf 3 Handkarten nachziehen, solange der Stapel reicht. Kannst du nicht legen, nimmst du den ganzen Stapel auf – dann ist der Nächste dran.</p>
     <p><b>Reihenfolge:</b> Erst die Hand, dann (wenn der Nachziehstapel leer ist) deine offenen Karten, zum Schluss die verdeckten – blind, reine Glückssache. Passt die aufgedeckte Karte nicht, nimmst du sie mit dem Stapel auf.</p>
     <div class="powers">
-      <div><b>2</b> – geht immer, Neustart: danach geht alles</div>
-      <div><b>3</b> – geht immer, ist unsichtbar: es gilt die Karte darunter</div>
-      <div><b>7</b> – der Nächste muss 7 oder niedriger legen</div>
-      <div><b>8</b> – der Nächste setzt aus (auch bei mehreren 8en nur einer)</div>
-      <div><b>10</b> – geht immer, verbrennt den Stapel, du bist nochmal dran</div>
-      <div><b>4 gleiche</b> hintereinander – verbrennt den Stapel, du bist nochmal dran</div>
+      ${RANKS.filter((r) => fnOf(r, cfg())).map((r) => `<div><b>${esc(rankName(r))}</b> – ${esc(FUNCTIONS[fnOf(r, cfg())].name)}: ${esc(FUNCTIONS[fnOf(r, cfg())].text)}</div>`).join("")}
+      ${cfg().four ? `<div><b>4 gleiche</b> hintereinander – verbrennt den Stapel, du bist nochmal dran</div>` : ""}
     </div>
+    <p class="hint">Mehrere gleiche Karten legst du zusammen: Antippen wählt automatisch alle gleichen aus. Karten kannst du seitlich ziehen, um sie umzusortieren.</p>
   </div><button class="btn ghost" data-act="close">Schließen</button>`;
 }
 
@@ -434,6 +491,12 @@ $app.addEventListener("submit", (e) => {
   } else if (f.dataset.form === "joinlobby") send("hello", { pid, name });
 });
 
+// Tippt man eine Karte an, werden automatisch alle gleichen ausgewählt
+function selectRank(card, pool, fresh) {
+  if (fresh) ui.sel.clear();
+  for (const c of pool) if (c.r === card.r) ui.sel.add(c.id);
+}
+
 function playSelected() {
   if (!ui.sel.size) return;
   send("play", { ids: [...ui.sel] });
@@ -441,9 +504,9 @@ function playSelected() {
 }
 
 let lastTap = { id: null, t: 0 };
-let suppressClick = 0;
+let suppressClick = 0, suppressEl = null;
 $app.addEventListener("click", async (e) => {
-  if (performance.now() < suppressClick) return;
+  if (performance.now() < suppressClick && suppressEl?.contains(e.target)) return;
   const el = e.target.closest("[data-act]");
   if (!el || !el.dataset.act) return;
   const act = el.dataset.act;
@@ -490,14 +553,31 @@ $app.addEventListener("click", async (e) => {
       const t = performance.now();
       const dbl = lastTap.id === id && t - lastTap.t < 380;
       lastTap = { id, t };
-      if (dbl) { ui.sel.add(id); playSelected(); return; }
+      if (dbl) { selectRank(card, pool, true); playSelected(); return; }
       const selRank = [...ui.sel].map((x) => pool.find((c) => c.id === x)?.r)[0];
-      if (selRank && selRank !== card.r) ui.sel.clear();
-      ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id);
+      if (selRank === card.r && ui.sel.has(id)) {
+        ui.sel.delete(id); // einzelne Karte wieder abwählen
+      } else selectRank(card, pool, selRank !== card.r);
       break;
     }
+    case "clearSel": ui.sel.clear(); break;
+    case "autosort": ui.custom = false; toast("Karten wieder automatisch sortiert."); break;
+    case "settings": ui.sheet = { type: "settings" }; ui.draft = JSON.parse(JSON.stringify(cfg())); break;
+    case "fxToggle": { const r = el.dataset.r; ui.draft.fx[r] = ui.draft.fx[r] ?? { fn: "none", on: true }; ui.draft.fx[r].on = !ui.draft.fx[r].on; break; }
+    case "fourToggle": ui.draft.four = !ui.draft.four; break;
+    case "rulesReset": ui.draft = defaultSettings(); break;
+    case "rulesSave": send("rules", { settings: ui.draft }); ui.sheet = null; toast("Regeln gespeichert."); break;
     default: return;
   }
+  render();
+});
+
+$app.addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-fx]");
+  if (!sel || !ui.draft) return;
+  const r = sel.dataset.fx;
+  if (sel.value === "none") delete ui.draft.fx[r];
+  else ui.draft.fx[r] = { fn: sel.value, on: true };
   render();
 });
 
@@ -509,12 +589,12 @@ $app.addEventListener("click", (e) => {
   if (p && confirm(`${p.name} aus der Runde nehmen? (z. B. wenn die Person weg ist)`)) send("kick", { target: p.id });
 });
 
-// Wischen: ausgewählte (oder angefasste) Karte auf den Stapel ziehen
+// Karten ziehen: nach oben auf den Stapel = legen · seitlich in der Hand = umsortieren
 let drag = null;
 $app.addEventListener("pointerdown", (e) => {
-  const el = e.target.closest('.seat.me [data-act="pickCard"]');
+  const el = e.target.closest('.seat.me .hand .pc[data-id], .seat.me [data-act="pickCard"]');
   if (!el || e.button > 0) return;
-  drag = { el, id: Number(el.dataset.id), x: e.clientX, y: e.clientY, pointerId: e.pointerId, active: false };
+  drag = { el, id: Number(el.dataset.id), x: e.clientX, y: e.clientY, pointerId: e.pointerId, active: false, inHand: !!el.dataset.hand };
 });
 window.addEventListener("pointermove", (e) => {
   if (!drag || e.pointerId !== drag.pointerId) return;
@@ -524,35 +604,87 @@ window.addEventListener("pointermove", (e) => {
     drag.active = true;
     try { drag.el.setPointerCapture(e.pointerId); } catch {}
     drag.el.classList.add("dragging");
-    drag.base = drag.el.style.transform || "";
+    drag.handRect = $app.querySelector(".seat.me .hand")?.getBoundingClientRect();
   }
   e.preventDefault();
-  drag.el.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx * .03}deg) scale(1.08)`;
+  drag.el.style.translate = `${dx}px ${dy}px`;
   drag.el.style.pointerEvents = "none";
   const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pilebox");
-  $app.querySelector(".pilebox")?.classList.toggle("over", !!hit);
-  drag.over = !!hit;
+  drag.over = !!hit && myTurn();
+  $app.querySelector(".pilebox")?.classList.toggle("over", drag.over);
+  // Einfügestelle beim Sortieren anzeigen
+  const hr = drag.handRect;
+  drag.sorting = drag.inHand && !drag.over && hr && e.clientY > hr.top - 40;
+  showInsert(drag.sorting ? insertIndex(e.clientX) : -1);
 }, { passive: false });
+
+function handCards() { return [...$app.querySelectorAll(".seat.me .hand .pc[data-id]")]; }
+function insertIndex(x) {
+  const others = handCards().filter((c) => Number(c.dataset.id) !== drag.id);
+  let i = 0;
+  for (const c of others) { const r = c.getBoundingClientRect(); if (x > r.left + r.width / 2) i++; }
+  return i;
+}
+function showInsert(i) {
+  const cards = handCards().filter((c) => Number(c.dataset.id) !== drag?.id);
+  cards.forEach((c, k) => c.classList.toggle("shift", i >= 0 && k >= i));
+}
+
 function endDrag(e, ok) {
   if (!drag || e.pointerId !== drag.pointerId) return;
   const d = drag; drag = null;
+  showInsert(-1);
   if (!d.active) return;
-  suppressClick = performance.now() + 350;
+  suppressClick = performance.now() + 350; suppressEl = d.el;
   $app.querySelector(".pilebox")?.classList.remove("over");
-  if (ok && d.over && myTurn()) {
+  if (ok && d.over) {
     const pool = playablePool();
     const card = pool.find((c) => c.id === d.id);
-    const selRank = [...ui.sel].map((x) => pool.find((c) => c.id === x)?.r)[0];
-    if (selRank !== card?.r) ui.sel.clear();
-    ui.sel.add(d.id);
-    d.el.style.visibility = "hidden";
-    playSelected();
-    return;
+    if (card && canPlay(card.r, S.pile)) {
+      // gezogene Karte + alle bereits ausgewählten gleichen legen
+      const selRank = [...ui.sel].map((x) => pool.find((c) => c.id === x)?.r)[0];
+      if (selRank !== card.r) { ui.sel.clear(); ui.sel.add(d.id); } else ui.sel.add(d.id);
+      d.el.style.visibility = "hidden";
+      playSelected();
+      return;
+    }
+    toast(card ? "Die passt gerade nicht." : "Du bist nicht dran.", "error");
+  } else if (ok && d.inHand && e.clientY > (d.handRect?.top ?? 0) - 40) {
+    // umsortieren
+    const at = (() => { drag = d; const i = insertIndex(e.clientX); drag = null; return i; })();
+    const order = orderedHand().map((c) => c.id).filter((id) => id !== d.id);
+    order.splice(at, 0, d.id);
+    ui.order = order; ui.custom = true;
   }
   render();
 }
 window.addEventListener("pointerup", (e) => endDrag(e, true));
 window.addEventListener("pointercancel", (e) => endDrag(e, false));
+
+// Hand an die verfügbare Breite anpassen – so sind immer alle Karten sichtbar
+function fitHand() {
+  const hand = $app.querySelector(".seat.me .hand");
+  if (!hand) return;
+  const cards = hand.querySelectorAll(".pc");
+  const n = cards.length;
+  hand.style.removeProperty("--fit-h");
+  hand.style.removeProperty("--ov");
+  if (!n) return;
+  const avail = hand.clientWidth - 8;
+  let h = cards[0].offsetHeight, cw = cards[0].offsetWidth;
+  const gap = Math.max(4, cw * .08);
+  if (n * cw + (n - 1) * gap <= avail) { hand.style.setProperty("--ov", `${-gap}px`); return; }
+  let ov = (n * cw - avail) / (n - 1);
+  const minVisible = .3; // mind. 30 % jeder Karte bleibt sichtbar (Ecke mit Wert)
+  if (cw - ov < cw * minVisible) {
+    cw = Math.max(26, avail / (1 + (n - 1) * minVisible));
+    h = cw / .7;
+    ov = n > 1 ? (n * cw - avail) / (n - 1) : 0;
+    hand.style.setProperty("--fit-h", `${h}px`);
+  }
+  hand.style.setProperty("--ov", `${ov}px`);
+}
+window.addEventListener("orientationchange", () => setTimeout(render, 250));
 
 if (room && !myName) { room = ""; render(); setTimeout(() => $app.querySelector('input[name="name"]')?.focus(), 0); }
 else { connect(); render(); }
