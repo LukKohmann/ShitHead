@@ -212,8 +212,11 @@ function seatOrder() {
   const n = S.players.length;
   const mi = Math.max(0, S.players.findIndex((p) => p.id === pid));
   const others = Array.from({ length: n - 1 }, (_, k) => S.players[(mi + 1 + k) % n]);
-  const pos = n === 2 ? ["top"] : n === 3 ? ["left", "right"] : ["left", "top", "right"];
-  return others.map((p, i) => [p, pos[i]]);
+  // Bis zu 6 Spieler: links, oben (1–3 nebeneinander), rechts
+  const pos = { 2: ["top"], 3: ["left", "right"], 4: ["left", "top", "right"], 5: ["left", "top", "top", "right"], 6: ["left", "top", "top", "top", "right"] }[n] ?? [];
+  // Hochkant sitzen alle Gegner oben (umbrechend) – sonst wird es zu eng
+  if (matchMedia("(orientation: portrait)").matches) return others.map((p) => [p, "top"]);
+  return others.map((p, i) => [p, pos[i] ?? "top"]);
 }
 
 // Die 3 Stapel vor einem Spieler: verdeckt unten, offen leicht versetzt darüber
@@ -291,7 +294,9 @@ function handHTML() {
 
 function tableView() {
   const mine = me();
-  const seats = seatOrder().map(([p, pos]) => seatHTML(p, pos)).join("");
+  const order = seatOrder();
+  const seats = order.filter(([, pos]) => pos !== "top").map(([p, pos]) => seatHTML(p, pos)).join("")
+    + `<div class="topseats">${order.filter(([, pos]) => pos === "top").map(([p]) => seatHTML(p, "top")).join("")}</div>`;
   const status = statusLine();
   const pile = S.pile;
   const pileHTML = pile.slice(-5).map((c, i, arr) => {
@@ -419,6 +424,7 @@ function rulesSummary() {
   const c = cfg();
   const list = RANKS.filter((r) => fnOf(r, c)).map((r) => `<span class="chip"><b>${esc(r === "J" ? "J" : rankName(r))}</b> ${esc(FUNCTIONS[fnOf(r, c)].name)}</span>`);
   if (c.four) list.push(`<span class="chip"><b>4×</b> gleiche verbrennen</span>`);
+  if (c.decks === 2) list.push(`<span class="chip"><b>2×</b> Deck (104 Karten)</span>`);
   return `<div class="chips">${list.join("") || `<span class="hint">Keine Sonderkarten</span>`}</div>`;
 }
 
@@ -443,6 +449,9 @@ function settingsSheet() {
       <div class="srow ${d.four ? "" : "off"}"><span class="rk">4×</span><span class="fnname">Vier gleiche verbrennen</span>
         <button class="switch ${d.four ? "on" : ""}" ${edit ? `data-act="fourToggle"` : "disabled"} role="switch" aria-checked="${d.four}" aria-label="Vier gleiche verbrennen an/aus"><i></i></button>
         <span class="fdesc">Liegen 4 gleiche hintereinander, wird der Stapel verbrannt.</span></div>
+      <div class="srow ${d.decks === 2 ? "" : "off"}"><span class="rk">2×🂠</span><span class="fnname">Doppeltes Deck</span>
+        <button class="switch ${d.decks === 2 ? "on" : ""}" ${edit ? `data-act="deckToggle"` : "disabled"} role="switch" aria-checked="${d.decks === 2}" aria-label="Doppeltes Deck an/aus"><i></i></button>
+        <span class="fdesc">104 statt 52 Karten – jede Karte gibt es 8× statt 4×. Gut ab 5 Spielern.</span></div>
     </div>
     ${edit ? `<div class="row"><button class="btn gold grow" data-act="rulesSave">Speichern</button><button class="btn ghost" data-act="rulesReset">Standard</button></div>` : ""}
     <button class="btn ghost" data-act="close">${edit ? "Abbrechen" : "Schließen"}</button>`;
@@ -581,6 +590,7 @@ $app.addEventListener("click", async (e) => {
     case "settings": ui.sheet = { type: "settings" }; ui.draft = JSON.parse(JSON.stringify(cfg())); break;
     case "fxToggle": { const r = el.dataset.r; ui.draft.fx[r] = ui.draft.fx[r] ?? { fn: "none", on: true }; ui.draft.fx[r].on = !ui.draft.fx[r].on; break; }
     case "fourToggle": ui.draft.four = !ui.draft.four; break;
+    case "deckToggle": ui.draft.decks = ui.draft.decks === 2 ? 1 : 2; break;
     case "rulesReset": ui.draft = defaultSettings(); break;
     case "rulesSave": send("rules", { settings: ui.draft }); ui.sheet = null; toast("Regeln gespeichert."); break;
     default: return;

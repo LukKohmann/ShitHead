@@ -1,6 +1,6 @@
 # Shithead 💩
 
-Das Kartenspiel für 2–4 Spieler im Browser. Läuft komplett auf Cloudflare (Workers + Durable Objects), im Free-Plan kostenlos.
+Das Kartenspiel für 2–6 Spieler im Browser. Läuft komplett auf Cloudflare (Workers + Durable Objects), im Free-Plan kostenlos.
 
 ## Regeln (so wie eingebaut)
 - 52 Karten. Jeder bekommt 3 verdeckte, darauf 3 offene Karten und 3 auf die Hand. Vor dem Start dürfen Handkarten mit den offenen getauscht werden („Bereit“ drücken, wenn fertig).
@@ -10,6 +10,7 @@ Das Kartenspiel für 2–4 Spieler im Browser. Läuft komplett auf Cloudflare (W
 - Reihenfolge: Hand → offene Karten (wenn Nachziehstapel leer) → verdeckte Karten (blind; passt die Karte nicht, kommt sie mit dem Stapel auf die Hand).
 - Sonderkarten (Standard, vom Gastgeber in der Lobby unter „Sonderkarten einstellen“ frei änderbar – jede Karte bekommt eine Funktion und einen An/Aus-Schalter):
   **2** Neustart · **3** unsichtbar · **7** Nächster muss 7 oder niedriger · **8** Nächster setzt aus (auch bei mehreren nur einer) · **9** Richtungswechsel (zu zweit: nochmal dran) · **10** verbrennt den Stapel, nochmal dran · **4 gleiche** hintereinander verbrennen (abschaltbar).
+- **Doppeltes Deck** (ebenfalls im Sonderkarten-Menü): 104 statt 52 Karten, jede Karte 8×. Empfehlenswert ab 5 Spielern.
 - Mehrere gleiche Karten: Antippen wählt automatisch alle gleichen aus. Handkarten lassen sich seitlich ziehen, um sie umzusortieren („Auto-Sortieren“ stellt die Standard-Sortierung wieder her).
 - Nach einer 10 / einem Vierling legt man erst nochmal, dann wird nachgezogen.
 - Gespielt wird, bis nur noch einer Karten hat: der Shithead. Er fängt die nächste Runde an.

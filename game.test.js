@@ -45,7 +45,7 @@ function simulate(n, cfg) {
         G.play(s, p.id, (Math.random() < .6 ? same : [same[0]]).map((x) => x.id));
       }
     }
-    assert.equal(total(s), 52, "Karten dürfen nicht verschwinden");
+    assert.equal(total(s), 52 * (s.settings.decks === 2 ? 2 : 1), "Karten dürfen nicht verschwinden");
     if (s.phase === "playing") assert.ok(!s.players[s.current].out, "Aktueller Spieler darf nicht fertig sein");
     for (const q of s.players) if (s.deck.length && !q.out && s.players[s.current] !== q) assert.ok(q.hand.length >= 3, "mind. 3 Handkarten solange Stapel da");
   }
@@ -210,4 +210,21 @@ test("9 = Richtungswechsel; zu zweit nochmal dran; Vierling verbrennt trotzdem",
   G.play(s, a.id, [11, 12, 13]);
   assert.equal(s.pile.length, 0);
   assert.equal(s.players[s.current].id, a.id);
+});
+
+test("Doppeltes Deck: 104 Karten, jede 8×, bis zu 6 Spieler", () => {
+  for (let i = 0; i < 150; i++) {
+    const n = 2 + (i % 5); // 2–6 Spieler
+    const s = simulate(n, { fx: { "2": { fn: "reset", on: true }, "3": { fn: "invisible", on: true }, "10": { fn: "burn", on: true }, "9": { fn: "reverse", on: true }, "8": { fn: "skip", on: true }, "7": { fn: "lower", on: true } }, four: true, decks: 2 });
+    if (s.phase === "over") assert.equal(s.players.filter((p) => p.shitheads === 1).length, 1);
+  }
+  const s = G.createRoom("T");
+  for (let i = 0; i < 6; i++) G.addPlayer(s, "player" + i + "xxxx", "P" + i);
+  assert.throws(() => G.addPlayer(s, "player7xxxxx", "P7"), /voll/);
+  G.setRules(s, s.hostId, { fx: {}, four: true, decks: 2 });
+  G.startRound(s, s.hostId);
+  const all = [...s.deck, ...s.players.flatMap((p) => [...p.hand, ...p.up, ...p.down])];
+  assert.equal(all.length, 104);
+  assert.equal(all.filter((c) => c.r === "A").length, 8);
+  assert.equal(new Set(all.map((c) => c.id)).size, 104, "jede Karte hat eine eigene ID");
 });

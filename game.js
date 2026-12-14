@@ -96,7 +96,8 @@ export function startRound(s, by) {
   for (const p of s.players) p.gone = false;
   if (s.players.length < RULES.MIN_PLAYERS) fail(`Mindestens ${RULES.MIN_PLAYERS} Spieler nötig.`);
   const deck = [];
-  for (const su of SUITS) for (const r of RANKS) deck.push({ id: s.nextId++, r, s: su });
+  const decks = s.settings?.decks === 2 ? 2 : 1;
+  for (let d = 0; d < decks; d++) for (const su of SUITS) for (const r of RANKS) deck.push({ id: s.nextId++, r, s: su });
   s.deck = shuffle(deck);
   for (const p of s.players) {
     p.down = s.deck.splice(0, RULES.TABLE);
@@ -108,7 +109,7 @@ export function startRound(s, by) {
   if (!s.settings) s.settings = defaultSettings();
   s.round++;
   s.phase = "swap";
-  log(s, `Runde ${s.round}: Tausch deine besten Karten nach vorne!`, "big");
+  log(s, `Runde ${s.round}${decks === 2 ? " (doppeltes Deck)" : ""}: Tausch deine besten Karten nach vorne!`, "big");
 }
 
 export function backToLobby(s, by) {

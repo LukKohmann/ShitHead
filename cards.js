@@ -4,7 +4,7 @@ export const GAME_NAME = "Shithead";
 
 export const RULES = {
   MIN_PLAYERS: 2,
-  MAX_PLAYERS: 4,
+  MAX_PLAYERS: 6,
   HAND: 3,          // so viele Handkarten, solange der Stapel reicht
   TABLE: 3,         // je 3 verdeckte + 3 offene Karten vor jedem Spieler
 };
@@ -43,12 +43,13 @@ export function defaultSettings() {
       "10": { fn: "burn", on: true },
     },
     four: true, // 4 gleiche hintereinander verbrennen den Stapel
+    decks: 1,   // 2 = doppeltes Deck (104 Karten, jede Karte 8×)
   };
 }
 
 // Eingehende Einstellungen prüfen und säubern
 export function cleanSettings(raw) {
-  const out = { fx: {}, four: raw?.four !== false };
+  const out = { fx: {}, four: raw?.four !== false, decks: raw?.decks === 2 ? 2 : 1 };
   for (const r of RANKS) {
     const e = raw?.fx?.[r];
     if (!e || !FUNCTIONS[e.fn] || e.fn === "none") continue;
