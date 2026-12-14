@@ -97,7 +97,10 @@ export function startRound(s, by) {
   if (s.players.length < RULES.MIN_PLAYERS) fail(`Mindestens ${RULES.MIN_PLAYERS} Spieler nötig.`);
   const deck = [];
   const decks = s.settings?.decks === 2 ? 2 : 1;
-  for (let d = 0; d < decks; d++) for (const su of SUITS) for (const r of RANKS) deck.push({ id: s.nextId++, r, s: su });
+  for (let d = 0; d < decks; d++) {
+    for (const su of SUITS) for (const r of RANKS) deck.push({ id: s.nextId++, r, s: su });
+    if (s.settings?.jokers !== false) for (const su of ["♥", "♠", "♦", "♣"]) deck.push({ id: s.nextId++, r: "X", s: su }); // 4 Joker (2 rot, 2 schwarz)
+  }
   s.deck = shuffle(deck);
   for (const p of s.players) {
     p.down = s.deck.splice(0, RULES.TABLE);

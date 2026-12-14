@@ -11,13 +11,15 @@ export const RULES = {
 
 export const SUITS = ["♠", "♥", "♦", "♣"];
 export const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
-export const RANK_NAME = { A: "Ass", J: "Bube", Q: "Dame", K: "König" };
-export const RANK_SHORT = { A: "A", J: "J", Q: "D", K: "K" }; // Bube = J (Jack)
+export const RANK_NAME = { A: "Ass", J: "Bube", Q: "Dame", K: "König", X: "Joker" };
+export const JOKER = "X"; // Joker – 4 pro Deck
+export const ALL_RANKS = [...RANKS, JOKER];
+export const RANK_SHORT = { A: "A", J: "J", Q: "D", K: "K", X: "★" }; // Bube = J (Jack)
 export const isRed = (c) => c.s === "♥" || c.s === "♦";
-export const cardName = (c) => `${RANK_NAME[c.r] ?? c.r} ${c.s}`;
+export const cardName = (c) => (c.r === "X" ? "Joker" : `${RANK_NAME[c.r] ?? c.r} ${c.s}`);
 export const rankName = (r) => RANK_NAME[r] ?? r;
 
-const ORDER = { "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "10": 10, J: 11, Q: 12, K: 13, A: 14 };
+const ORDER = { "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "10": 10, J: 11, Q: 12, K: 13, A: 14, X: 15 };
 export const rankValue = (r) => ORDER[r];
 
 // ---------------------------------------------------------------- Sonderfunktionen
@@ -41,16 +43,18 @@ export function defaultSettings() {
       "8": { fn: "skip", on: true },
       "9": { fn: "reverse", on: true },
       "10": { fn: "burn", on: true },
+      X: { fn: "invisible", on: true },
     },
     four: true, // 4 gleiche hintereinander verbrennen den Stapel
     decks: 1,   // 2 = doppeltes Deck (104 Karten, jede Karte 8×)
+    jokers: true, // 4 Joker pro Deck
   };
 }
 
 // Eingehende Einstellungen prüfen und säubern
 export function cleanSettings(raw) {
-  const out = { fx: {}, four: raw?.four !== false, decks: raw?.decks === 2 ? 2 : 1 };
-  for (const r of RANKS) {
+  const out = { fx: {}, four: raw?.four !== false, decks: raw?.decks === 2 ? 2 : 1, jokers: raw?.jokers !== false };
+  for (const r of ALL_RANKS) {
     const e = raw?.fx?.[r];
     if (!e || !FUNCTIONS[e.fn] || e.fn === "none") continue;
     out.fx[r] = { fn: e.fn, on: e.on !== false };

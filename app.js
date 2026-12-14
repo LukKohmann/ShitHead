@@ -1,4 +1,4 @@
-import { GAME_NAME, RULES, RANKS, FUNCTIONS, canPlay as canPlayCfg, fnOf, alwaysPlayable, defaultSettings, rankName, requirementText, rankValue } from "./cards.js";
+import { GAME_NAME, RULES, ALL_RANKS as RANKS, FUNCTIONS, canPlay as canPlayCfg, fnOf, alwaysPlayable, defaultSettings, rankName, requirementText, rankValue } from "./cards.js";
 import { cardFaceSVG } from "./cardart.js";
 
 // ------------------------------------------------------------------ Grundlagen
@@ -122,7 +122,11 @@ function face(c, cls = "", attrs = "") {
 function back(cls = "", attrs = "") {
   return `<span class="pc down ${cls}" ${attrs}><span class="back"></span></span>`;
 }
+// Feste Foto-Avatare für bestimmte Namen (Groß-/Kleinschreibung egal)
+const PHOTOS = { raffi: "/avatar-raffi.jpg", lauren: "/avatar-lauren.jpg", demi: "/avatar-demi.jpg", lukas: "/avatar-lukas.jpg" };
 function avatar(id, name) {
+  const photo = PHOTOS[String(name || "").trim().toLowerCase()];
+  if (photo) return `<span class="av photo" style="--c:${colorOf(id)};background-image:url('${photo}')" role="img" aria-label="${esc(name)}"></span>`;
   return `<span class="av" style="--c:${colorOf(id)}">${esc((name || "?").slice(0, 1).toUpperCase())}</span>`;
 }
 
@@ -425,6 +429,7 @@ function rulesSummary() {
   const list = RANKS.filter((r) => fnOf(r, c)).map((r) => `<span class="chip"><b>${esc(r === "J" ? "J" : rankName(r))}</b> ${esc(FUNCTIONS[fnOf(r, c)].name)}</span>`);
   if (c.four) list.push(`<span class="chip"><b>4×</b> gleiche verbrennen</span>`);
   if (c.decks === 2) list.push(`<span class="chip"><b>2×</b> Deck (104 Karten)</span>`);
+  if (c.jokers !== false) list.push(`<span class="chip"><b>🃏</b> ${c.decks === 2 ? 8 : 4} Joker</span>`);
   return `<div class="chips">${list.join("") || `<span class="hint">Keine Sonderkarten</span>`}</div>`;
 }
 
@@ -437,7 +442,7 @@ function settingsSheet() {
     const on = e.on && e.fn !== "none";
     const opts = Object.entries(FUNCTIONS).map(([k, f]) => `<option value="${k}" ${k === e.fn ? "selected" : ""}>${esc(f.name)}</option>`).join("");
     return `<div class="srow ${on ? "" : "off"}">
-      <span class="rk">${esc(r === "J" ? "J" : r === "Q" ? "D" : r)}<small>${esc(rankName(r) !== r ? rankName(r) : "")}</small></span>
+      <span class="rk">${esc(r === "X" ? "🃏" : r === "J" ? "J" : r === "Q" ? "D" : r)}<small>${esc(rankName(r) !== r ? rankName(r) : "")}</small></span>
       ${edit ? `<select data-fx="${r}" aria-label="Funktion für ${esc(rankName(r))}">${opts}</select>` : `<span class="fnname">${esc(FUNCTIONS[e.fn]?.name ?? "Keine")}</span>`}
       <button class="switch ${on ? "on" : ""}" ${edit && e.fn !== "none" ? `data-act="fxToggle" data-r="${r}"` : "disabled"} role="switch" aria-checked="${on}" aria-label="${esc(rankName(r))} an/aus"><i></i></button>
       <span class="fdesc">${e.fn !== "none" ? esc(FUNCTIONS[e.fn].text) : ""}</span>
@@ -452,6 +457,9 @@ function settingsSheet() {
       <div class="srow ${d.decks === 2 ? "" : "off"}"><span class="rk">2×🂠</span><span class="fnname">Doppeltes Deck</span>
         <button class="switch ${d.decks === 2 ? "on" : ""}" ${edit ? `data-act="deckToggle"` : "disabled"} role="switch" aria-checked="${d.decks === 2}" aria-label="Doppeltes Deck an/aus"><i></i></button>
         <span class="fdesc">104 statt 52 Karten – jede Karte gibt es 8× statt 4×. Gut ab 5 Spielern.</span></div>
+      <div class="srow ${d.jokers !== false ? "" : "off"}"><span class="rk">🃏</span><span class="fnname">Joker im Spiel</span>
+        <button class="switch ${d.jokers !== false ? "on" : ""}" ${edit ? `data-act="jokerToggle"` : "disabled"} role="switch" aria-checked="${d.jokers !== false}" aria-label="Joker an/aus"><i></i></button>
+        <span class="fdesc">4 Joker pro Deck (beim doppelten Deck 8). Was der Joker kann, stellst du oben bei „Joker“ ein.</span></div>
     </div>
     ${edit ? `<div class="row"><button class="btn gold grow" data-act="rulesSave">Speichern</button><button class="btn ghost" data-act="rulesReset">Standard</button></div>` : ""}
     <button class="btn ghost" data-act="close">${edit ? "Abbrechen" : "Schließen"}</button>`;
@@ -591,6 +599,7 @@ $app.addEventListener("click", async (e) => {
     case "fxToggle": { const r = el.dataset.r; ui.draft.fx[r] = ui.draft.fx[r] ?? { fn: "none", on: true }; ui.draft.fx[r].on = !ui.draft.fx[r].on; break; }
     case "fourToggle": ui.draft.four = !ui.draft.four; break;
     case "deckToggle": ui.draft.decks = ui.draft.decks === 2 ? 1 : 2; break;
+    case "jokerToggle": ui.draft.jokers = ui.draft.jokers === false; break;
     case "rulesReset": ui.draft = defaultSettings(); break;
     case "rulesSave": send("rules", { settings: ui.draft }); ui.sheet = null; toast("Regeln gespeichert."); break;
     default: return;

@@ -45,7 +45,7 @@ function simulate(n, cfg) {
         G.play(s, p.id, (Math.random() < .6 ? same : [same[0]]).map((x) => x.id));
       }
     }
-    assert.equal(total(s), 52 * (s.settings.decks === 2 ? 2 : 1), "Karten dürfen nicht verschwinden");
+    assert.equal(total(s), (52 + (s.settings.jokers !== false ? 4 : 0)) * (s.settings.decks === 2 ? 2 : 1), "Karten dürfen nicht verschwinden");
     if (s.phase === "playing") assert.ok(!s.players[s.current].out, "Aktueller Spieler darf nicht fertig sein");
     for (const q of s.players) if (s.deck.length && !q.out && s.players[s.current] !== q) assert.ok(q.hand.length >= 3, "mind. 3 Handkarten solange Stapel da");
   }
@@ -224,7 +224,26 @@ test("Doppeltes Deck: 104 Karten, jede 8×, bis zu 6 Spieler", () => {
   G.setRules(s, s.hostId, { fx: {}, four: true, decks: 2 });
   G.startRound(s, s.hostId);
   const all = [...s.deck, ...s.players.flatMap((p) => [...p.hand, ...p.up, ...p.down])];
-  assert.equal(all.length, 104);
+  assert.equal(all.length, 104 + 8, "104 Karten + 8 Joker");
   assert.equal(all.filter((c) => c.r === "A").length, 8);
-  assert.equal(new Set(all.map((c) => c.id)).size, 104, "jede Karte hat eine eigene ID");
+  assert.equal(all.filter((c) => c.r === "X").length, 8);
+  assert.equal(new Set(all.map((c) => c.id)).size, 112, "jede Karte hat eine eigene ID");
+});
+
+test("Joker: 4 pro Deck, abschaltbar, Funktion einstellbar", () => {
+  let s = G.createRoom("T");
+  for (let i = 0; i < 3; i++) G.addPlayer(s, "player" + i + "xxxx", "P" + i);
+  G.startRound(s, s.hostId);
+  assert.equal(total(s), 56);
+  s = G.createRoom("T");
+  for (let i = 0; i < 3; i++) G.addPlayer(s, "player" + i + "xxxx", "P" + i);
+  G.setRules(s, s.hostId, { fx: {}, four: true, decks: 1, jokers: false });
+  G.startRound(s, s.hostId);
+  assert.equal(total(s), 52);
+  // Standard: Joker unsichtbar → geht immer, darunter gilt weiter
+  assert.ok(canPlay("X", [c("A")]));
+  assert.ok(!canPlay("8", [c("9"), c("X")]));
+  // Joker ohne Funktion = höchste Karte
+  const none = { fx: {}, four: true };
+  assert.ok(cp("X", [c("A")], none) && !cp("A", [c("X")], none));
 });

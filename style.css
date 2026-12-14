@@ -284,3 +284,6 @@ input.code { text-transform: uppercase; letter-spacing: .2em; font-weight: 800; 
 .switch.on { background: #3bb273; }
 .switch.on i { left: 23px; }
 .switch:disabled { opacity: .6; }
+
+/* Foto-Avatare */
+.av.photo { background-size: cover; background-position: center; color: transparent; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .25); }

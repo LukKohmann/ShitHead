@@ -29,7 +29,25 @@ function figure(r, col) {
     <rect x="11" y="40" width="27" height="4" rx="1.5" fill="#e3b04b" ${st}/>`;
 }
 
+// Joker: eigene Zeichnung (Narrenkappe mit Glöckchen)
+function jokerSVG(c) {
+  const col = isRed(c) ? RED : INK;
+  const word = `<text font-size="6.2" font-weight="800" fill="${col}" font-family="Archivo, system-ui, sans-serif" letter-spacing=".3">`;
+  const vert = (x, y, rot) => `<g transform="translate(${x} ${y}) rotate(${rot})">${word}JOKER</text></g>`;
+  return `<svg viewBox="0 0 50 70" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Joker">
+    ${vert(6.5, 4.5, 90)}${vert(43.5, 65.5, -90)}
+    <g stroke="${INK}" stroke-width="1.5" stroke-linejoin="round" transform="translate(25 36) scale(.78) translate(-25 -34)">
+      <path d="M13 44 Q14 30 10 22 Q19 28 25 20 Q31 28 40 22 Q36 30 37 44 Z" fill="${col}"/>
+      <path d="M25 20 Q24 30 25 44" fill="none"/>
+      <rect x="12" y="43" width="26" height="5" rx="2" fill="#e3b04b"/>
+      <circle cx="10" cy="21" r="2.6" fill="#e3b04b"/><circle cx="25" cy="19" r="2.6" fill="#e3b04b"/><circle cx="40" cy="21" r="2.6" fill="#e3b04b"/>
+    </g>
+    <text x="25" y="58" text-anchor="middle" font-size="9" fill="${col}">★</text>
+  </svg>`;
+}
+
 export function cardFaceSVG(c) {
+  if (c.r === "X") return jokerSVG(c);
   const col = isRed(c) ? RED : INK;
   const idx = RANK_SHORT[c.r] ?? c.r;
   const narrow = idx.length > 1 ? ` textLength="11" lengthAdjust="spacingAndGlyphs"` : "";
