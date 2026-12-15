@@ -43,7 +43,7 @@
     <h2>Admin-Schlüssel</h2>
     <p>Den Schlüssel hast du in Cloudflare unter Worker „shithead“ → Settings → Variables and Secrets als <b>ADMIN_KEY</b> hinterlegt.</p>
     <form class="row" id="keyform">
-      <input id="key" type="password" autocomplete="current-password" placeholder="ADMIN_KEY" required style="flex:1">
+      <input id="key" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="ADMIN_KEY" required style="flex:1">
       <button class="gold">Öffnen</button>
     </form>
     <p id="loginmsg" class="msg"></p>
@@ -69,7 +69,7 @@
   try { key = sessionStorage.getItem("sh_admin") || ""; } catch {}
 
   async function api(body) {
-    const r = await fetch("/api/admin", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": key }, body: JSON.stringify(body) });
+    const r = await fetch("/api/admin", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": encodeURIComponent(key) }, body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({ error: "Antwort nicht lesbar." }));
     if (!r.ok || data.error) throw new Error(data.error || `Fehler ${r.status}`);
     return data;

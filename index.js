@@ -39,7 +39,8 @@ export default {
     if (url.pathname === "/api/admin") {
       if (request.method !== "POST") return json({ error: "POST erwartet" }, 405);
       if (!env.ADMIN_KEY) return json({ error: "ADMIN_KEY ist in Cloudflare noch nicht gesetzt (Worker → Settings → Variables and Secrets)." }, 503);
-      if (!sameText(request.headers.get("x-admin-key"), env.ADMIN_KEY)) return json({ error: "Falscher Admin-Schlüssel." }, 401);
+      const given = decodeURIComponent(request.headers.get("x-admin-key") || "").trim();
+      if (!sameText(given, String(env.ADMIN_KEY).trim())) return json({ error: `Falscher Admin-Schlüssel (du hast ${given.length} Zeichen eingegeben, hinterlegt sind ${String(env.ADMIN_KEY).trim().length}).` }, 401);
       let body = {};
       try { body = await request.json(); } catch {}
       return json(await registry(env).admin(body));
