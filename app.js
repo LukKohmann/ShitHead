@@ -1,4 +1,4 @@
-import { GAME_NAME, RULES, ALL_RANKS as RANKS, FUNCTIONS, canPlay as canPlayCfg, fnOf, alwaysPlayable, defaultSettings, rankName, requirementText, rankValue } from "./cards.js";
+import { GAME_NAME, RULES, ALL_RANKS as RANKS, FUNCTIONS, canPlay as canPlayCfg, fnOf, alwaysPlayable, defaultSettings, rankName, requirementText, rankValue, nameKey, cleanName, validName, PIN_RE } from "./cards.js";
 import { cardFaceSVG } from "./cardart.js";
 
 // ------------------------------------------------------------------ Grundlagen
@@ -24,7 +24,8 @@ const touchUI = matchMedia("(pointer: coarse)").matches;
 let room = roomFromUrl();
 let ws = null, wsOpen = false, retry = 0, everConnected = false;
 let S = null, lastLogN = null;
-const ui = { sheet: null, sel: new Set(), swapPick: null, order: [], custom: false, draft: null };
+const ui = { sheet: null, sel: new Set(), swapPick: null, order: [], custom: false, draft: null, f: {}, nameInfo: null, authErr: null };
+let pendingAuth = null; // Name + PIN für das erste „hello“ nach „Neuen Tisch“ / „Hinsetzen“ (PIN wird nie gespeichert)
 const cfg = () => S?.settings ?? defaultSettings();
 const canPlay = (r, pile) => canPlayCfg(r, pile, cfg());
 const anim = { lastN: 0, fresh: null, rects: null, seenHand: null };
@@ -35,11 +36,25 @@ function connect() {
   if (!room) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws/${room}`);
-  ws.onopen = () => { wsOpen = true; retry = 0; everConnected = true; ws.send(JSON.stringify({ type: "hello", pid, name: myName })); render(); };
+  ws.onopen = () => { wsOpen = true; retry = 0; everConnected = true; ws.send(JSON.stringify({ type: "hello", pid, ...(pendingAuth ?? {}) })); render(); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === "state") onState(m.state);
     else if (m.type === "error") toast(m.msg, "error");
+    else if (m.type === "autherr") {
+      pendingAuth = null; ui.authErr = m.msg;
+      if (S && S.phase !== "lobby" && !me()) ui.sheet = { type: "login" };
+      render();
+      if (!$app.querySelector(".authhint")) toast(m.msg, "error");
+    }
+    else if (m.type === "authok") {
+      pendingAuth = null; ui.authErr = null; myName = m.name; store.set("sh_name", m.name);
+      if (ui.sheet?.type === "login") ui.sheet = null;
+      if (m.created) toast(`Willkommen, ${m.name}! Merk dir deine PIN gut.`);
+      render();
+    }
+    else if (m.type === "replaced") { toast(m.msg, "error"); goHome(); }
+    else if (m.type === "boards") { ui.sheet = { type: "boards", groups: m.groups }; render(); }
   };
   ws.onclose = () => { wsOpen = false; if (!room) return; render(); setTimeout(connect, Math.min(8000, 800 * 2 ** retry++)); };
 }
@@ -173,35 +188,82 @@ function homeView() {
       <p class="tag">Gleich oder höher legen, clever tauschen – und bloß nicht als Letzter Karten haben.</p>
     </div>
     <form class="panel" data-form="home">
-      <label class="field">Dein Name
-        <input class="text" name="name" maxlength="16" autocomplete="nickname" value="${esc(myName)}" placeholder="z. B. Lukas" required>
-      </label>
+      ${authFields()}
       <button class="btn gold block" type="submit" name="act" value="create">Neuen Tisch eröffnen</button>
       <p class="or">oder an einen Tisch setzen</p>
       <div class="row">
-        <input class="text code grow" name="code" maxlength="8" placeholder="CODE" autocapitalize="characters" aria-label="Tischcode" value="${esc(roomFromUrl())}">
+        <input class="text code grow" name="code" maxlength="8" placeholder="CODE" autocapitalize="characters" aria-label="Tischcode" value="${esc(ui.f.code ?? roomFromUrl())}">
         <button class="btn" type="submit" name="act" value="join">Hinsetzen</button>
       </div>
     </form>
   </div></div>`;
 }
 
+// Name + PIN. Neuer Name → PIN wählen (2×), bekannter Name → PIN eingeben.
+function authFields() {
+  const typed = ui.f.name ?? myName;
+  const info = ui.nameInfo && ui.nameInfo.key === nameKey(typed) ? ui.nameInfo : null;
+  const isNew = !!info && info.valid && !info.exists;
+  let hint = "Dein Name ist dein Konto – geschützt mit einer 4-stelligen PIN.";
+  if (info) hint = !info.valid ? "2–16 Zeichen, Buchstaben oder Zahlen." : info.exists ? `Willkommen zurück, ${info.name}! Gib deine PIN ein.` : "Neuer Name – wähl eine 4-stellige PIN und merk sie dir.";
+  const pinInput = (n, label) => `<label class="field">${label}<input class="text pin" name="${n}" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" value="${esc(ui.f[n] ?? "")}" required></label>`;
+  return `<label class="field">Dein Name
+      <input class="text" name="name" maxlength="16" autocomplete="nickname" autocapitalize="words" value="${esc(typed)}" placeholder="z. B. Lukas" required>
+    </label>
+    <div class="pinrow">${pinInput("pin", isNew ? "Neue PIN" : "PIN")}${isNew ? pinInput("pin2", "PIN wiederholen") : ""}</div>
+    <p class="authhint ${ui.authErr ? "err" : ""}" aria-live="polite">${esc(ui.authErr || hint)}</p>`;
+}
+
+// ------------------------------------------------------------------ Kakis (wie oft jemand Shithead war – pro Besetzung)
+const kakiOf = (name) => S?.group?.kakis?.[nameKey(name)] ?? 0;
+const fmtDate = (t) => {
+  if (!t) return "";
+  const d = new Date(t);
+  return d.toLocaleDateString("de-DE", { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+};
+const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+
+function kakiPanel() {
+  const g = S.group;
+  const seated = S.players.filter((p) => !p.gone);
+  if (!g) return `<div class="kaki"><h3>💩 Kakis</h3><p class="khint">Sobald mindestens zwei am Tisch sitzen, siehst du hier, wer in genau dieser Besetzung wie oft Shithead war.</p></div>`;
+  const fresh = !g.rounds;
+  const rows = seated.map((p) => ({ p, n: kakiOf(p.name) })).sort((a, b) => b.n - a.n || a.p.name.localeCompare(b.p.name, "de"));
+  const max = Math.max(1, ...rows.map((r) => r.n));
+  const votes = new Set(S.votes);
+  const iVoted = votes.has(pid);
+  const inRoom = seated.some((p) => p.id === pid);
+  const vote = !fresh && inRoom && (S.phase === "lobby" || S.phase === "over") ? `<div class="kvote">
+      <button class="btn mini ${iVoted ? "gold" : ""}" data-act="vote" data-on="${iVoted ? 0 : 1}">${iVoted ? "Stimme zurücknehmen" : "Für Neustart stimmen"}</button>
+      <span class="khint">${votes.size ? `${votes.size} von ${seated.length} wollen alle Kakis auf 0 setzen: ${esc(seated.filter((p) => votes.has(p.id)).map((p) => (p.id === pid ? "du" : p.name)).join(", "))}` : "Auf 0 gesetzt wird nur, wenn alle am Tisch zustimmen."}</span>
+    </div>` : "";
+  return `<div class="kaki">
+    <div class="khead"><h3>💩 Kakis</h3><span class="ksub">${fresh ? (g.resets ? `Auf 0 gesetzt am ${fmtDate(g.since)}` : "Neue Besetzung") : `${plural(g.rounds, "Runde", "Runden")} seit ${fmtDate(g.since)}`}</span></div>
+    ${fresh ? `<p class="khint">${g.resets ? "Alle haben zugestimmt – ihr fangt wieder bei 0 an. Gezählt wird ab der nächsten Runde." : "In genau dieser Besetzung habt ihr noch nicht gespielt. Ab der ersten Runde wird gezählt."}</p>`
+      : `<ol class="klist">${rows.map((r) => `<li>${avatar(r.p.id, r.p.name)}<span class="nm">${esc(r.p.name)}</span><span class="kbar"><i style="width:${(r.n / max) * 100}%"></i></span><b>${r.n}</b></li>`).join("")}</ol>`}
+    ${vote}
+  </div>`;
+}
+
 function lobbyView() {
   const inRoom = !!me();
   const n = S.players.length;
   return `<div class="screen"><div class="lobby">
-    <div class="lobbyhead">
-      <div class="codelbl">Tischcode</div>
-      <div class="code">${esc(S.code)}</div>
-      <button class="btn gold" data-act="share">Einladungslink teilen</button>
-      <button class="btn ghost" data-act="rules">Regeln</button>
+    <div class="lcol">
+      <div class="lobbyhead">
+        <div class="codelbl">Tischcode</div>
+        <div class="code">${esc(S.code)}</div>
+        <div class="row wrap"><button class="btn gold" data-act="share">Einladungslink teilen</button>
+        <button class="btn ghost" data-act="rules">Regeln</button>${inRoom ? `<button class="btn ghost" data-act="boards">Bestenliste</button>` : ""}</div>
+      </div>
+      ${kakiPanel()}
     </div>
     <div class="panel">
       <h2>Am Tisch (${n}/${RULES.MAX_PLAYERS})</h2>
       <ul class="plist">${S.players.map((p) => `<li>${avatar(p.id, p.name)}<span class="nm">${esc(p.name)}${p.id === pid ? " (du)" : ""}</span>
         <span class="dot ${p.online ? "" : "off"}"></span>${p.id === S.hostId ? `<span class="badge">Gastgeber</span>` : ""}
         ${isHost() && p.id !== pid ? `<button class="x" data-act="kick" data-id="${p.id}" aria-label="${esc(p.name)} entfernen">✕</button>` : ""}</li>`).join("")}</ul>
-      ${!inRoom ? `<form data-form="joinlobby" class="row"><input class="text grow" name="name" maxlength="16" value="${esc(myName)}" placeholder="Dein Name" required><button class="btn gold">Hinsetzen</button></form>` : ""}
+      ${!inRoom ? `<form data-form="joinlobby" class="joinform">${authFields()}<button class="btn gold block">Hinsetzen</button></form>` : ""}
       <div class="rulesum">${rulesSummary()}<button class="btn ghost mini" data-act="settings">${isHost() ? "Sonderkarten einstellen" : "Ansehen"}</button></div>
       ${isHost()
         ? `<button class="btn gold block" data-act="start" ${n < RULES.MIN_PLAYERS ? "disabled" : ""}>Karten austeilen</button>
@@ -259,7 +321,7 @@ function seatHTML(p, pos) {
     : `<div class="ohand"><span class="fan">${backs}</span><b>${p.handCount}</b></div>`;
   return `<section class="seat ${pos} ${isTurn ? "turn" : ""} ${p.out ? "out" : ""} ${p.gone ? "gone" : ""}" data-seat="${p.id}">
     <div class="who" data-pid="${p.id}">${avatar(p.id, p.name)}<span class="nm">${esc(p.name)}</span>
-      ${p.shitheads ? `<span class="sh" title="So oft Shithead">💩${p.shitheads}</span>` : ""}${p.online ? "" : `<span class="dot off" title="offline"></span>`}${tags}</div>
+      ${kakiOf(p.name) ? `<span class="sh" title="Kakis in dieser Besetzung">💩${kakiOf(p.name)}</span>` : ""}${p.online ? "" : `<span class="dot off" title="offline"></span>`}${tags}</div>
     <div class="area">${hand}<div class="tcards">${tableCards(p, false)}</div></div>
   </section>`;
 }
@@ -350,12 +412,12 @@ function tableView() {
       </div>
     </div>
     ${mine ? `<section class="seat me ${myTurn() ? "turn" : ""} ${mine.out ? "out" : ""}" data-seat="${pid}">
-      <div class="who" data-pid="${pid}">${avatar(pid, mine.name)}<span class="nm">Du</span>${mine.shitheads ? `<span class="sh">💩${mine.shitheads}</span>` : ""}
+      <div class="who" data-pid="${pid}">${avatar(pid, mine.name)}<span class="nm">Du</span>${kakiOf(mine.name) ? `<span class="sh" title="Kakis in dieser Besetzung">💩${kakiOf(mine.name)}</span>` : ""}
         ${mine.place ? `<span class="tag place ${mine.place === S.players.length ? "loser" : ""}">${mine.place === S.players.length ? "💩 Shithead" : `${mine.place}. Platz`}</span>` : ""}</div>
       <div class="tcards">${tableCards(mine, true)}</div>
       <div class="hand" style="--n:${S.hand.length}">${handHTML()}</div>
       <div class="actions">${actions}</div>
-    </section>` : `<section class="seat me"><div class="who"><span class="nm">Du schaust zu</span></div><div class="actions">${actions}</div></section>`}
+    </section>` : `<section class="seat me"><div class="who"><span class="nm">Du schaust zu</span></div><div class="actions"><button class="btn mini" data-act="login">Das ist mein Platz – anmelden</button>${actions}</div></section>`}
   </div>
   <div class="rotate"><div><span class="phone">📱</span><p>Dreh dein Handy quer – dann siehst du den ganzen Tisch.</p><button class="btn gold" data-act="portraitok">Hochkant weiterspielen</button></div></div>`;
 }
@@ -407,6 +469,8 @@ function sheetView() {
   if (ui.sheet.type === "rules") return wrap(rulesSheet());
   if (ui.sheet.type === "menu") return wrap(menuSheet());
   if (ui.sheet.type === "settings") return wrap(settingsSheet());
+  if (ui.sheet.type === "boards") return wrap(boardsSheet());
+  if (ui.sheet.type === "login") return wrap(loginSheet());
   return "";
 }
 const wrap = (inner) => `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${inner}</div></div>`;
@@ -414,14 +478,39 @@ const wrap = (inner) => `<div class="scrim" data-act="close"><div class="sheet" 
 function resultSheet() {
   const rows = [...S.players].filter((p) => p.place).sort((a, b) => a.place - b.place).map((p) => {
     const last = p.place === S.players.length;
-    return `<tr class="${last ? "loser" : p.place === 1 ? "win" : ""}"><td class="num">${last ? "💩" : `${p.place}.`}</td><td>${avatar(p.id, p.name)} ${esc(p.id === pid ? "Du" : p.name)}</td><td class="num">${p.shitheads ? `💩×${p.shitheads}` : ""}</td></tr>`;
+    return `<tr class="${last ? "loser" : p.place === 1 ? "win" : ""}"><td class="num">${last ? "💩" : `${p.place}.`}</td><td>${avatar(p.id, p.name)} ${esc(p.id === pid ? "Du" : p.name)}</td><td class="num">${kakiOf(p.name) ? `💩×${kakiOf(p.name)}` : "–"}</td></tr>`;
   }).join("");
   const loser = S.players.find((p) => p.place === S.players.length);
   return `<h3>${loser ? (loser.id === pid ? "Du bist der Shithead! 💩" : `${esc(loser.name)} ist der Shithead! 💩`) : "Runde vorbei"}</h3>
-    <table class="scores"><thead><tr><th class="num">Platz</th><th>Spieler</th><th class="num">Bisher</th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="scores"><thead><tr><th class="num">Platz</th><th>Spieler</th><th class="num">Kakis</th></tr></thead><tbody>${rows}</tbody></table>
+    ${S.group?.rounds ? `<p class="hint">Kakis = so oft Shithead in genau dieser Besetzung (${plural(S.group.rounds, "Runde", "Runden")} seit ${fmtDate(S.group.since)}).</p>` : ""}
     ${loser ? `<p class="hint">${esc(loser.id === pid ? "Du fängst" : `${loser.name} fängt`)} die nächste Runde an.</p>` : ""}
     ${isHost() ? `<div class="row"><button class="btn gold grow" data-act="start">Nächste Runde</button><button class="btn ghost" data-act="lobbyconfirm">Zur Lobby</button></div>` : ""}
     <button class="btn ghost" data-act="closeResult">Tisch ansehen</button>`;
+}
+
+function boardsSheet() {
+  const gs = ui.sheet.groups || [];
+  const cards = gs.map((g) => {
+    const rows = g.members.map((n) => ({ n, k: g.kakis[nameKey(n)] ?? 0 })).sort((a, b) => b.k - a.k || a.n.localeCompare(b.n, "de"));
+    const max = Math.max(1, ...rows.map((r) => r.k));
+    return `<div class="board ${g.key === S.group?.key ? "now" : ""}">
+      <div class="bhead"><b>${esc(g.members.join(", "))}</b><span>${plural(g.rounds, "Runde", "Runden")}${g.since ? ` seit ${fmtDate(g.since)}` : ""}</span></div>
+      <ol class="klist">${rows.map((r) => `<li><span class="nm">${esc(r.n)}</span><span class="kbar"><i style="width:${(r.k / max) * 100}%"></i></span><b>${r.k}</b></li>`).join("")}</ol>
+      ${g.key === S.group?.key ? `<span class="nowtag">sitzt gerade am Tisch</span>` : ""}
+    </div>`;
+  }).join("");
+  return `<h3>Bestenliste</h3>
+    <p class="hint">Jede Besetzung zählt für sich. Wenige Kakis sind gut.</p>
+    <div class="boards">${cards || `<p class="hint">Mit dir wurde noch keine Runde zu Ende gespielt.</p>`}</div>
+    <button class="btn ghost" data-act="close">Schließen</button>`;
+}
+
+function loginSheet() {
+  return `<h3>Platz übernehmen</h3>
+    <p class="hint">Du sitzt schon an diesem Tisch, aber auf einem anderen Gerät? Melde dich an – dann spielst du hier weiter.</p>
+    <form data-form="takeover" class="joinform">${authFields()}<button class="btn gold block">Anmelden</button></form>
+    <button class="btn ghost" data-act="close">Abbrechen</button>`;
 }
 
 function rulesSummary() {
@@ -468,6 +557,7 @@ function settingsSheet() {
 function menuSheet() {
   return `<h3>Tisch ${esc(S.code)}</h3>
     <button class="btn gold block" data-act="share">Einladungslink teilen</button>
+    ${me() ? `<button class="btn ghost block" data-act="boards">Bestenliste</button>` : ""}
     <button class="btn ghost block" data-act="settings">${isHost() && (S.phase === "lobby" || S.phase === "over") ? "Sonderkarten einstellen" : "Sonderkarten ansehen"}</button>
     ${isHost() ? `<button class="btn ghost block" data-act="lobbyconfirm">Spiel beenden &amp; zur Lobby</button>` : ""}
     <button class="btn ghost block" data-act="exit">Zur Startseite</button>
@@ -509,19 +599,47 @@ $app.addEventListener("submit", (e) => {
   e.preventDefault();
   const f = e.target;
   const data = new FormData(f);
-  const name = String(data.get("name") || "").trim().slice(0, 16);
-  if (!name) return toast("Gib einen Namen ein.", "error");
+  const name = cleanName(data.get("name"));
+  const pin = String(data.get("pin") || "").trim();
+  const bad = (msg) => { ui.authErr = msg; render(); }; // Fehler steht direkt unter den Feldern
+  if (!validName(name)) return bad("Name: 2–16 Zeichen, mit Buchstabe oder Zahl am Anfang.");
+  if (!PIN_RE.test(pin)) return bad("Die PIN hat genau 4 Ziffern.");
+  if (data.has("pin2") && String(data.get("pin2")).trim() !== pin) return bad("Die beiden PINs sind nicht gleich.");
   myName = name; store.set("sh_name", name);
-  if (f.dataset.form === "home") {
-    if (e.submitter?.value === "join") {
-      const code = String(data.get("code") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-      if (code.length < 4) return toast("Der Code hat mindestens 4 Zeichen.", "error");
-      goToRoom(code);
-    } else {
-      const al = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-      goToRoom([...crypto.getRandomValues(new Uint8Array(4))].map((x) => al[x % al.length]).join(""));
-    }
-  } else if (f.dataset.form === "joinlobby") send("hello", { pid, name });
+  ui.authErr = null; ui.f.pin = ""; ui.f.pin2 = "";
+  if (f.dataset.form !== "home") { if (!wsOpen) return bad("Keine Verbindung – versuche es gleich nochmal."); send("join", { name, pin }); return; }
+  let code;
+  if (e.submitter?.value === "join") {
+    code = String(data.get("code") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length < 4) return toast("Der Code hat mindestens 4 Zeichen.", "error");
+  } else {
+    const al = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    code = [...crypto.getRandomValues(new Uint8Array(4))].map((x) => al[x % al.length]).join("");
+  }
+  pendingAuth = { name, pin };
+  goToRoom(code);
+});
+
+// Eingaben merken (sonst gehen sie beim Neuzeichnen verloren) + prüfen, ob es den Namen schon gibt
+let lookupT;
+async function lookupName(name) {
+  const key = nameKey(name);
+  if (!validName(name)) { ui.nameInfo = { key, valid: false, exists: false }; return render(); }
+  try {
+    const r = await fetch(`/api/user?name=${encodeURIComponent(cleanName(name))}`).then((x) => x.json());
+    if (nameKey(ui.f.name ?? myName) === key) { ui.nameInfo = { ...r, key }; render(); }
+  } catch {}
+}
+$app.addEventListener("input", (e) => {
+  const el = e.target;
+  if (!el.name || !el.closest("form")) return;
+  if (el.classList.contains("pin")) { el.value = el.value.replace(/\D/g, "").slice(0, 4); }
+  ui.f[el.name] = el.value;
+  if (el.name === "name") {
+    ui.authErr = null;
+    clearTimeout(lookupT);
+    lookupT = setTimeout(() => lookupName(el.value), 350);
+  }
 });
 
 // Tippt man eine Karte an, werden automatisch alle gleichen ausgewählt
@@ -551,6 +669,9 @@ $app.addEventListener("click", async (e) => {
     case "menu": ui.sheet = { type: "menu" }; break;
     case "exit": goHome(); return;
     case "portraitok": document.body.classList.add("portrait-ok"); store.set("sh_portrait", "1"); return;
+    case "boards": send("boards"); return;
+    case "login": ui.sheet = { type: "login" }; ui.authErr = null; break;
+    case "vote": send("vote", { on: el.dataset.on === "1" }); return;
     case "share": {
       const url = `${location.origin}/?r=${S.code}`;
       try {
@@ -721,5 +842,5 @@ function fitHand() {
 }
 window.addEventListener("orientationchange", () => setTimeout(() => { if (!typing()) render(); }, 250));
 
-if (room && !myName) { room = ""; render(); setTimeout(() => $app.querySelector('input[name="name"]')?.focus(), 0); }
-else { connect(); render(); }
+if (myName) lookupName(myName);
+connect(); render();

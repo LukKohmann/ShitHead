@@ -247,3 +247,71 @@ test("Joker: 4 pro Deck, abschaltbar, Funktion einstellbar", () => {
   const none = { fx: {}, four: true };
   assert.ok(cp("X", [c("A")], none) && !cp("A", [c("X")], none));
 });
+
+// ---------------------------------------------------------------- Konten & Kakis
+test("Konto: Name ist pro Tisch nur einmal da (Groß-/Kleinschreibung egal)", () => {
+  const s = G.createRoom("T");
+  G.addPlayer(s, "aaaaaaaa1", "Raffi"); G.addPlayer(s, "aaaaaaaa2", "Demi");
+  assert.throws(() => G.addPlayer(s, "aaaaaaaa3", "raffi"), /sitzt schon/);
+  assert.equal(s.players.length, 2);
+});
+
+test("Kakis: Abstimmen zum Zurücksetzen nur einstimmig", () => {
+  const s = G.createRoom("T");
+  G.addPlayer(s, "cccccccc1", "Raffi"); G.addPlayer(s, "cccccccc2", "Demi"); G.addPlayer(s, "cccccccc3", "Lauren");
+  assert.equal(G.voteReset(s, "cccccccc1", true), false);
+  assert.equal(G.voteReset(s, "cccccccc2", true), false);
+  assert.deepEqual(s.resetVotes.sort(), ["cccccccc1", "cccccccc2"]);
+  G.voteReset(s, "cccccccc2", false);
+  assert.deepEqual(s.resetVotes, ["cccccccc1"]);
+  // Neuer Spieler → Stimmen verfallen (andere Besetzung)
+  G.addPlayer(s, "cccccccc4", "Lukas");
+  assert.deepEqual(s.resetVotes, []);
+  G.leave(s, "cccccccc4");
+  for (const id of ["cccccccc1", "cccccccc2"]) G.voteReset(s, id, true);
+  assert.equal(G.voteReset(s, "cccccccc3", true), true);
+  assert.deepEqual(s.pendingReset.sort(), ["Demi", "Lauren", "Raffi"]);
+  assert.deepEqual(s.resetVotes, []);
+  G.startRound(s, "cccccccc1");
+  assert.throws(() => G.voteReset(s, "cccccccc1", true), /zwischen den Runden/);
+});
+
+test("Kakis: Shithead wird mit Namen für die Besetzung vermerkt", () => {
+  for (let k = 0; k < 20; k++) {
+    const s = G.createRoom("T");
+    G.addPlayer(s, "dddddddd1", "Raffi"); G.addPlayer(s, "dddddddd2", "Demi"); G.addPlayer(s, "dddddddd3", "Lauren");
+    G.startRound(s, "dddddddd1");
+    for (const p of s.players) G.setReady(s, p.id, true);
+    let guard = 0;
+    while (s.phase === "playing" && guard++ < 5000) {
+      const p = s.players[s.current];
+      const v = G.viewFor(s, p.id);
+      const pool = p.hand.length ? p.hand : p.up.filter(Boolean);
+      const ok = pool.find((c) => canPlay(c.r, s.pile, s.settings));
+      if (ok) G.play(s, p.id, [ok.id]);
+      else if (!pool.length) G.playDown(s, p.id, p.down.findIndex(Boolean));
+      else G.pickUp(s, p.id);
+    }
+    assert.equal(s.phase, "over");
+    const loser = s.players.find((p) => p.place === 3);
+    assert.deepEqual(s.pendingRecord, { names: ["Raffi", "Demi", "Lauren"], loser: loser.name });
+    assert.equal(G.currentGroupKey(s), "demi|lauren|raffi");
+  }
+});
+
+test("Konto: gleicher Name auf neuem Gerät übernimmt den Platz", () => {
+  const s = G.createRoom("T");
+  G.addPlayer(s, "eeeeeeee1", "Raffi"); G.addPlayer(s, "eeeeeeee2", "Demi");
+  G.startRound(s, "eeeeeeee1");
+  const hand = s.players[0].hand.map((c) => c.id);
+  G.rebind(s, "eeeeeeee1", "ffffffff9");
+  assert.equal(s.hostId, "ffffffff9");
+  assert.deepEqual(G.viewFor(s, "ffffffff9").hand.map((c) => c.id), hand);
+  assert.throws(() => G.rebind(s, "eeeeeeee2", "ffffffff9"), /schon/);
+  // Umbenennen nur in der Lobby
+  assert.throws(() => G.rename(s, "eeeeeeee2", "Lauren"), /Runde/);
+  G.backToLobby(s, "ffffffff9");
+  G.rename(s, "eeeeeeee2", "Lauren");
+  assert.equal(s.players[1].name, "Lauren");
+  assert.throws(() => G.rename(s, "eeeeeeee2", "RAFFI"), /sitzt schon/);
+});

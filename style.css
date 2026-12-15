@@ -247,7 +247,8 @@ input.code { text-transform: uppercase; letter-spacing: .2em; font-weight: 800; 
   body:not(.portrait-ok) .table ~ .rotate { display: grid; }
   .table { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top top" "left right" "center center" "me me"; padding-top: 52px; }
   .seat { --ch: clamp(34px, 7vh, 60px); }
-  .seat.me { --ch: clamp(50px, 9vh, 80px); }
+  .seat.me { --ch: clamp(50px, 9vh, 80px); grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "who tc" "act act" "hand hand"; }
+  .seat.me .actions { justify-self: stretch; justify-content: center; padding-bottom: 0; }
   .hand { --hch: clamp(60px, 12vh, 100px); }
   .center { flex-direction: column; --ch: clamp(50px, 10vh, 90px); }
   .status { max-width: 90vw; text-align: center; justify-items: center; }
@@ -287,3 +288,37 @@ input.code { text-transform: uppercase; letter-spacing: .2em; font-weight: 800; 
 
 /* Foto-Avatare */
 .av.photo { background-size: cover; background-position: center; color: transparent; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .25); }
+
+/* ---------- Konto (Name + PIN) ---------- */
+.pinrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+input.pin { letter-spacing: .5em; font-weight: 800; font-variant-numeric: tabular-nums; }
+.authhint { margin: -4px 0 0; font-size: 14px; line-height: 1.35; color: #6b5a6e; min-height: 1.35em; }
+.authhint.err { color: #b8343a; font-weight: 700; }
+.joinform { display: grid; gap: 12px; }
+.row.wrap { flex-wrap: wrap; }
+
+/* ---------- Kakis: Stand dieser Besetzung ---------- */
+.lcol { display: grid; gap: 22px; width: min(400px, 92vw); }
+.kaki { display: grid; gap: 10px; padding: 16px 18px; border-radius: 18px; background: rgba(31, 14, 34, .55); border: 1.5px dashed rgba(242, 193, 78, .45); }
+.kaki h3 { margin: 0; font-size: 20px; font-weight: 800; }
+.khead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ksub { font-size: 13px; color: var(--muted); }
+.khint { margin: 0; font-size: 14px; line-height: 1.4; color: #e6d6e8; }
+.klist { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; counter-reset: k; }
+.klist li { display: grid; grid-template-columns: auto 7.5em 1fr 2ch; align-items: center; gap: 10px; }
+.klist .av { width: 28px; height: 28px; font-size: 13px; }
+.klist .nm { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.klist b { font-size: 18px; font-weight: 900; text-align: right; font-variant-numeric: tabular-nums; }
+.kbar { height: 10px; border-radius: 99px; background: rgba(251, 247, 239, .12); overflow: hidden; }
+.kbar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #a0662a, #6b3f17); min-width: 3px; }
+.kvote { display: grid; gap: 6px; justify-items: start; padding-top: 4px; border-top: 1px solid rgba(251, 247, 239, .12); }
+
+/* Bestenliste (im Blatt, heller Hintergrund) */
+.boards { display: grid; gap: 12px; max-height: 60vh; overflow-y: auto; }
+.board { position: relative; display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: #f1e9ee; }
+.board.now { background: #fbefd2; box-shadow: inset 0 0 0 2px var(--gold); }
+.bhead { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 15px; }
+.bhead span { color: #7a6a7d; font-size: 13px; }
+.board .klist li { grid-template-columns: 7.5em 1fr 2ch; }
+.board .kbar { background: rgba(29, 18, 32, .1); }
+.nowtag { font-size: 12px; font-weight: 700; color: #8a6414; }

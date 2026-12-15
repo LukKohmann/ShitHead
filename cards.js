@@ -9,6 +9,16 @@ export const RULES = {
   TABLE: 3,         // je 3 verdeckte + 3 offene Karten vor jedem Spieler
 };
 
+// ---------------------------------------------------------------- Benutzernamen
+// Ein Name ist ein Konto (Groß-/Kleinschreibung egal) – geschützt mit einer 4-stelligen PIN.
+export const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,15}$/u;
+export const PIN_RE = /^\d{4}$/;
+export const cleanName = (n) => String(n ?? "").replace(/\s+/g, " ").trim().slice(0, 16);
+export const nameKey = (n) => cleanName(n).toLocaleLowerCase("de");
+export const validName = (n) => NAME_RE.test(cleanName(n));
+// Eine Konstellation = genau diese Spieler (Reihenfolge egal)
+export const groupKey = (names) => [...new Set(names.map(nameKey))].sort().join("|");
+
 export const SUITS = ["♠", "♥", "♦", "♣"];
 export const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 export const RANK_NAME = { A: "Ass", J: "Bube", Q: "Dame", K: "König", X: "Joker" };

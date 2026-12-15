@@ -1,5 +1,5 @@
 // Reine Spiellogik für Shithead – kein Netzwerk, dadurch lokal testbar.
-import { RULES, SUITS, RANKS, canPlay, cardName, rankName, fnOf, defaultSettings, cleanSettings } from "./cards.js";
+import { RULES, SUITS, RANKS, canPlay, cardName, rankName, fnOf, defaultSettings, cleanSettings, nameKey, groupKey } from "./cards.js";
 
 export class GameError extends Error {}
 const fail = (msg) => { throw new GameError(msg); };
@@ -53,13 +53,65 @@ export function sourceOf(p) {
 export function addPlayer(s, pid, name) {
   name = String(name || "").trim().slice(0, 16) || "Spieler";
   const ex = P(s, pid);
-  if (ex) { ex.name = name; return true; }
+  if (ex) return true;
   if (s.phase !== "lobby") return false;
+  if (findByName(s, name)) fail(`${name} sitzt schon am Tisch.`);
   if (s.players.length >= RULES.MAX_PLAYERS) fail(`Der Tisch ist voll (max. ${RULES.MAX_PLAYERS}).`);
   s.players.push({ id: pid, name, hand: [], up: [], down: [], ready: false, out: false, place: null, gone: false, shitheads: 0 });
   if (!s.hostId) s.hostId = pid;
+  s.resetVotes = [];
   log(s, `${name} setzt sich an den Tisch.`);
   return true;
+}
+
+export const findByName = (s, name) => s.players.find((p) => nameKey(p.name) === nameKey(name));
+
+// Wer gerade zusammen am Tisch sitzt (ohne rausgenommene Spieler)
+export const groupNames = (s) => s.players.filter((p) => !p.gone).map((p) => p.name);
+export const currentGroupKey = (s) => groupKey(groupNames(s));
+
+// Gleiches Konto auf einem anderen Gerät: übernimmt den Platz (inkl. Karten)
+export function rebind(s, oldId, newId) {
+  const p = P(s, oldId);
+  if (!p || oldId === newId) return;
+  if (P(s, newId)) fail("Du sitzt hier schon unter einem anderen Namen.");
+  p.id = newId;
+  if (s.hostId === oldId) s.hostId = newId;
+  if (s.starter === oldId) s.starter = newId;
+  s.order = s.order.map((id) => (id === oldId ? newId : id));
+  if (s.last?.by === oldId) s.last.by = newId;
+  for (const l of s.log) if (l.to) l.to = l.to.map((id) => (id === oldId ? newId : id));
+  s.resetVotes = (s.resetVotes ?? []).map((id) => (id === oldId ? newId : id));
+}
+
+// Gleiches Gerät, anderer Name (nur in der Lobby)
+export function rename(s, pid, name) {
+  const p = P(s, pid);
+  if (!p || nameKey(p.name) === nameKey(name)) { if (p) p.name = name; return; }
+  if (s.phase !== "lobby") fail("Während der Runde kannst du den Namen nicht wechseln.");
+  if (findByName(s, name)) fail(`${name} sitzt schon am Tisch.`);
+  log(s, `${p.name} heißt jetzt ${name}.`);
+  p.name = name;
+  s.resetVotes = [];
+}
+
+// Kakis zurücksetzen – nur wenn alle am Tisch dafür sind. Gibt true zurück, sobald es einstimmig ist.
+export function voteReset(s, pid, on) {
+  const p = P(s, pid);
+  if (!p || p.gone) fail("Nur wer am Tisch sitzt, kann abstimmen.");
+  if (s.phase !== "lobby" && s.phase !== "over") fail("Abstimmen geht nur zwischen den Runden.");
+  const votes = new Set(s.resetVotes ?? []);
+  if (on) votes.add(pid); else votes.delete(pid);
+  const voters = s.players.filter((x) => !x.gone);
+  s.resetVotes = [...votes].filter((id) => voters.some((x) => x.id === id));
+  if (on && voters.length >= RULES.MIN_PLAYERS && voters.every((x) => votes.has(x.id))) {
+    s.resetVotes = [];
+    s.pendingReset = groupNames(s);
+    log(s, "🧽 Alle waren dafür – die Kakis stehen wieder auf 0.", "big");
+    return true;
+  }
+  log(s, on ? `${p.name} will die Kakis zurücksetzen (${s.resetVotes.length}/${voters.length}).` : `${p.name} will die Kakis doch behalten.`);
+  return false;
 }
 
 export function leave(s, pid) {
@@ -67,6 +119,7 @@ export function leave(s, pid) {
   const i = s.players.findIndex((p) => p.id === pid);
   if (i < 0) return;
   const [p] = s.players.splice(i, 1);
+  s.resetVotes = [];
   log(s, `${p.name} ist gegangen.`);
   if (s.hostId === pid) s.hostId = s.players[0]?.id ?? null;
 }
@@ -76,10 +129,11 @@ export function kick(s, by, target) {
   if (target === by) fail("Du kannst dich nicht selbst entfernen.");
   const t = P(s, target);
   if (!t) return;
-  if (s.phase === "lobby") { s.players = s.players.filter((p) => p.id !== target); log(s, `${t.name} wurde entfernt.`); return; }
+  if (s.phase === "lobby") { s.players = s.players.filter((p) => p.id !== target); s.resetVotes = []; log(s, `${t.name} wurde entfernt.`); return; }
   if (t.gone) return;
   const wasCurrent = s.phase === "playing" && cur(s).id === target;
   t.gone = true;
+  s.resetVotes = [];
   s.burned.push(...t.hand, ...ups(t), ...downs(t));
   t.hand = []; t.up = [null, null, null]; t.down = [null, null, null];
   log(s, `${t.name} wurde vom Gastgeber aus der Runde genommen.`);
@@ -202,6 +256,8 @@ function checkOver(s) {
     loser.place = s.order.length + 1;
     loser.shitheads++;
     s.starter = loser.id;
+    const names = groupNames(s);
+    if (names.length >= RULES.MIN_PLAYERS) s.pendingRecord = { names, loser: loser.name };
     log(s, `💩 ${loser.name} ist der Shithead!`, "win");
   }
   return true;
@@ -328,6 +384,8 @@ export function viewFor(s, pid, online = new Set()) {
     burnedCount: s.burned.length,
     order: s.order,
     last: s.last,
+    group: s.group ?? null,           // Kaki-Stand dieser Konstellation (kommt vom Server)
+    votes: s.resetVotes ?? [],
     log: s.log.filter((l) => !l.to || l.to.includes(pid)).slice(-30),
     now: now(),
   };
