@@ -1,16 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
-import * as G from "./game.js";
-import { cleanName, nameKey, validName, groupKey, PIN_RE } from "./cards.js";
+import * as SH from "./sh-game.js";
+import * as GK from "./gk-game.js";
+import * as CB from "./cb-game.js";
+import { cleanName, nameKey, validName, groupKey, PIN_RE, GAMES, gameFromCode } from "./account.js";
 
 const ROOM_RE = /^[A-Z0-9]{4,8}$/;
 const CLEANUP_MS = 24 * 60 * 60 * 1000; // leere Räume nach 24 h löschen
 const MAX_FAILS = 5;                     // so viele falsche PINs, dann kurze Sperre
 const LOCK_MS = 10 * 60 * 1000;
+const HIGH_WINS = { glaskugel: true, cambio: false }; // Glaskugel: meiste Punkte gewinnt, Cambio: wenigste
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
 });
 const registry = (env) => env.REGISTRY.get(env.REGISTRY.idFromName("global"));
+const ROOM_BINDING = { shithead: "GAME_ROOM", glaskugel: "GLASKUGEL_ROOM", cambio: "CAMBIO_ROOM" };
 
 // Vergleich ohne Zeit-Verrat (für den Admin-Schlüssel)
 function sameText(a, b) {
@@ -23,18 +27,27 @@ function sameText(a, b) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const m = url.pathname.match(/^\/ws\/([A-Za-z0-9]+)$/);
+    // /ws/<spiel>/<CODE>  (alte Shithead-Links: /ws/<CODE>)
+    const m = url.pathname.match(/^\/ws\/(?:(shithead|glaskugel|cambio)\/)?([A-Za-z0-9]+)$/);
     if (m) {
-      const code = m[1].toUpperCase();
-      if (!ROOM_RE.test(code)) return new Response("Ungültiger Raumcode", { status: 400 });
+      const code = m[2].toUpperCase();
+      const game = m[1] || gameFromCode(code) || "shithead";
+      if (!ROOM_RE.test(code)) return new Response("Ungültiger Tischcode", { status: 400 });
       if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket erwartet", { status: 426 });
-      const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(code));
-      return stub.fetch(request);
+      const ns = env[ROOM_BINDING[game]];
+      return ns.get(ns.idFromName(code)).fetch(request);
     }
-    // Gibt es den Namen schon? (Startseite zeigt dann „PIN eingeben“ statt „PIN wählen“)
-    if (url.pathname === "/api/user") {
-      return json(await registry(env).lookup(url.searchParams.get("name") || ""));
+    // Gibt es den Namen schon? (Formular zeigt dann „PIN eingeben“ statt „PIN wählen“)
+    if (url.pathname === "/api/user") return json(await registry(env).lookup(url.searchParams.get("name") || ""));
+    // Anmelden auf der Startseite (legt neue Namen an, prüft bekannte)
+    if (url.pathname === "/api/login") {
+      if (request.method !== "POST") return json({ error: "POST erwartet" }, 405);
+      let body = {};
+      try { body = await request.json(); } catch {}
+      return json(await registry(env).auth(body.name, body.pin));
     }
+    // Bestenlisten eines Namens (alle Spiele)
+    if (url.pathname === "/api/stats") return json(await registry(env).allFor(url.searchParams.get("name") || ""));
     // Admin: PINs nachschauen und zurücksetzen – nur mit dem geheimen ADMIN_KEY
     if (url.pathname === "/api/admin") {
       if (request.method !== "POST") return json({ error: "POST erwartet" }, 405);
@@ -50,9 +63,10 @@ export default {
 };
 
 // ======================================================================
-// Registry: EIN zentrales Durable Object für alle Konten und Kaki-Stände.
-//   u:<name klein>   → { name, pin, created, lastSeen, fails, lockUntil }
-//   g:<a|b|c>        → { key, members, rounds, kakis: { name klein: n }, since, last, resets }
+// Registry: EIN zentrales Durable Object für alle Konten und Bilanzen.
+//   u:<name klein>          → { name, pin, created, lastSeen, fails, lockUntil }
+//   g:<a|b|c>               → Shithead-Kakis { key, members, rounds, kakis: { name klein: n }, since, last, resets }
+//   s:<spiel>:<a|b|c>       → Glaskugel/Cambio { game, key, members, played, wins, points, best, since, last, resets }
 // ======================================================================
 export class Registry extends DurableObject {
   get db() { return this.ctx.storage; }
@@ -90,7 +104,7 @@ export class Registry extends DurableObject {
   }
 
   blankGroup(names) {
-    return { key: groupKey(names), members: names, rounds: 0, kakis: {}, since: null, last: null, resets: 0 };
+    return { key: groupKey(names), members: names, rounds: 0, kakis: {}, places: {}, placesSince: null, since: null, last: null, resets: 0 };
   }
 
   async group(names) {
@@ -99,13 +113,21 @@ export class Registry extends DurableObject {
     return g ? { ...g, members: names } : this.blankGroup(names);
   }
 
-  async record(names, loser) {
+  async record(names, loser, places = {}) {
     const key = groupKey(names);
     const g = (await this.db.get("g:" + key)) ?? this.blankGroup(names);
     const t = Date.now();
     g.members = names;
     g.rounds++;
     g.kakis[nameKey(loser)] = (g.kakis[nameKey(loser)] || 0) + 1;
+    // Wie oft war wer welcher Platz? (gezählt seit placesSince – ältere Gruppen hatten nur Kakis)
+    g.places ??= {};
+    g.placesSince ??= t;
+    for (const [n, pl] of Object.entries(places)) {
+      const k = nameKey(n);
+      g.places[k] ??= {};
+      g.places[k][pl] = (g.places[k][pl] || 0) + 1;
+    }
     g.since ??= t;
     g.last = t;
     await this.db.put("g:" + key, g);
@@ -115,7 +137,7 @@ export class Registry extends DurableObject {
   async reset(names) {
     const key = groupKey(names);
     const old = await this.db.get("g:" + key);
-    const g = { ...this.blankGroup(names), since: Date.now(), last: old?.last ?? null, resets: (old?.resets || 0) + 1 };
+    const g = { ...this.blankGroup(names), since: Date.now(), placesSince: Date.now(), last: old?.last ?? null, resets: (old?.resets || 0) + 1 };
     await this.db.put("g:" + key, g);
     return g;
   }
@@ -127,6 +149,54 @@ export class Registry extends DurableObject {
       .sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 30);
   }
 
+  // ---------- Bilanz für Glaskugel & Cambio: s:<spiel>:<a|b|c>
+  // played = Partien (Glaskugel) bzw. Runden (Cambio); wins/points/best pro Name (klein)
+  blankStats(game, names) {
+    return { game, key: groupKey(names), members: names, played: 0, wins: {}, points: {}, best: {}, since: null, last: null, resets: 0 };
+  }
+  async stats(game, names) {
+    const g = await this.db.get(`s:${game}:${groupKey(names)}`);
+    return g ? { ...g, members: names } : this.blankStats(game, names);
+  }
+  async recordStats(game, names, scores) {
+    const id = `s:${game}:${groupKey(names)}`;
+    const g = (await this.db.get(id)) ?? this.blankStats(game, names);
+    const high = HIGH_WINS[game];
+    const rows = Object.entries(scores).map(([n, v]) => [nameKey(n), Number(v) || 0]);
+    const top = high ? Math.max(...rows.map((r) => r[1])) : Math.min(...rows.map((r) => r[1]));
+    for (const [k, v] of rows) {
+      g.points[k] = (g.points[k] || 0) + v;
+      if (v === top) g.wins[k] = (g.wins[k] || 0) + 1;
+      g.best[k] = g.best[k] == null ? v : high ? Math.max(g.best[k], v) : Math.min(g.best[k], v);
+    }
+    const t = Date.now();
+    g.members = names; g.played++; g.since ??= t; g.last = t;
+    await this.db.put(id, g);
+    return g;
+  }
+  async resetStats(game, names) {
+    const id = `s:${game}:${groupKey(names)}`;
+    const old = await this.db.get(id);
+    const g = { ...this.blankStats(game, names), since: Date.now(), last: old?.last ?? null, resets: (old?.resets || 0) + 1 };
+    await this.db.put(id, g);
+    return g;
+  }
+  async statsFor(game, name) {
+    const k = nameKey(name);
+    const all = await this.db.list({ prefix: `s:${game}:` });
+    return [...all.values()].filter((g) => g.key.split("|").includes(k) && g.played > 0)
+      .sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 30);
+  }
+  // Alles für die Startseite: Bestenlisten aller Spiele, in denen dieser Name mitgespielt hat
+  async allFor(name) {
+    if (!validName(name)) return { valid: false };
+    const u = await this.db.get("u:" + nameKey(name));
+    return {
+      valid: true, exists: !!u, name: u?.name ?? cleanName(name),
+      shithead: await this.groupsFor(name), glaskugel: await this.statsFor("glaskugel", name), cambio: await this.statsFor("cambio", name),
+    };
+  }
+
   async admin(body) {
     const op = String(body?.op || "list");
     if (op === "list") {
@@ -134,7 +204,8 @@ export class Registry extends DurableObject {
         .map(({ name, pin, created, lastSeen, lockUntil }) => ({ name, pin, created, lastSeen, locked: lockUntil > Date.now() }))
         .sort((a, b) => a.name.localeCompare(b.name, "de"));
       const groups = [...(await this.db.list({ prefix: "g:" })).values()].sort((a, b) => (b.last || 0) - (a.last || 0));
-      return { users, groups };
+      const stats = [...(await this.db.list({ prefix: "s:" })).values()].sort((a, b) => (b.last || 0) - (a.last || 0));
+      return { users, groups, stats };
     }
     const ukey = "u:" + nameKey(body.name);
     if (op === "setpin") {
@@ -150,37 +221,131 @@ export class Registry extends DurableObject {
       const g = await this.db.get("g:" + String(body.key ?? ""));
       if (!g) return { error: "Gruppe nicht gefunden." };
       if (op === "delgroup") await this.db.delete("g:" + g.key);
-      else await this.db.put("g:" + g.key, { ...g, rounds: 0, kakis: {}, since: Date.now(), resets: (g.resets || 0) + 1 });
+      else await this.db.put("g:" + g.key, { ...g, rounds: 0, kakis: {}, places: {}, placesSince: Date.now(), since: Date.now(), resets: (g.resets || 0) + 1 });
+      return { ok: true };
+    }
+    if (op === "resetstats" || op === "delstats") {
+      const id = `s:${String(body.game ?? "")}:${String(body.key ?? "")}`;
+      const g = await this.db.get(id);
+      if (!g) return { error: "Gruppe nicht gefunden." };
+      if (op === "delstats") await this.db.delete(id);
+      else await this.db.put(id, { ...this.blankStats(g.game, g.members), since: Date.now(), last: g.last, resets: (g.resets || 0) + 1 });
       return { ok: true };
     }
     return { error: "Unbekannte Aktion." };
   }
 }
 
-// ======================================================================
-// Ein Durable Object = ein Spielraum. Hält den kompletten Spielstand.
-// ======================================================================
-export class GameRoom extends DurableObject {
-  constructor(ctx, env) {
-    super(ctx, env);
-    this.state = null;
-    ctx.blockConcurrencyWhile(async () => {
-      this.state = (await ctx.storage.get("state")) ?? null;
-    });
-  }
 
+// ======================================================================
+// Spieltische: pro Spiel eine Durable-Object-Klasse, alle mit derselben Grundlage.
+// ======================================================================
+// Gleiches Konto auf neuem Gerät: alle Stellen, an denen die alte Spieler-ID steht, auf die neue umschreiben
+const swapId = (s, oldId, newId) => JSON.parse(JSON.stringify(s).split(oldId).join(newId));
+
+const ADAPTERS = {
+  shithead: {
+    G: SH,
+    rebind: (s, o, n) => { SH.rebind(s, o, n); return s; },
+    rename: (s, pid, name) => SH.rename(s, pid, name),
+    groupNames: SH.groupNames,
+    dispatch(s, pid, msg) {
+      switch (msg.type) {
+        case "start": SH.startRound(s, pid); break;
+        case "leave": SH.leave(s, pid); break;
+        case "kick": SH.kick(s, pid, msg.target); break;
+        case "lobby": SH.backToLobby(s, pid); break;
+        case "rules": SH.setRules(s, pid, msg.settings); break;
+        case "swap": SH.swapCards(s, pid, Number(msg.hand), Number(msg.up)); break;
+        case "ready": SH.setReady(s, pid, msg.ready !== false); break;
+        case "play": SH.play(s, pid, Array.isArray(msg.ids) ? msg.ids.map(Number) : []); break;
+        case "playDown": SH.playDown(s, pid, Number(msg.idx)); break;
+        case "pickUp": SH.pickUp(s, pid); break;
+        case "vote": SH.voteReset(s, pid, msg.on !== false); break;
+        default: return false;
+      }
+      return true;
+    },
+  },
+  glaskugel: {
+    G: GK,
+    rebind: (s, o, n) => { const t = swapId(s, o, n); const p = t.players.find((x) => x.id === n); if (p?.bot && p.botReason !== "kicked") { p.bot = false; p.botReason = null; } return t; },
+    rename: (s, pid, name) => GK.addPlayer(s, pid, name),
+    groupNames: (s) => s.players.map((p) => p.name),
+    bots: true,
+    dispatch(s, pid, msg) {
+      switch (msg.type) {
+        case "start": GK.startGame(s, pid); break;
+        case "leave": GK.leave(s, pid); break;
+        case "kick": GK.kick(s, pid, msg.target); break;
+        case "lobby": GK.backToLobby(s, pid); break;
+        case "rules": GK.setRules(s, pid, msg.settings); break;
+        case "trump": GK.chooseTrump(s, pid, msg.suit); break;
+        case "wolf": GK.wolf(s, pid, msg.use === true, msg.suit ?? null); break;
+        case "bid": GK.bid(s, pid, msg.n); break;
+        case "play": GK.play(s, pid, msg.id, { as: msg.as, suit: msg.suit }); break;
+        case "juggle": GK.juggle(s, pid, msg.id); break;
+        case "cloud": GK.cloud(s, pid, msg.delta); break;
+        case "ready": GK.ready(s, pid, msg.force === true); break;
+        case "vote": GK.voteReset(s, pid, msg.on !== false); break;
+        default: return false;
+      }
+      return true;
+    },
+  },
+  cambio: {
+    G: CB,
+    rebind: swapId,
+    rename: (s, pid, name) => CB.addPlayer(s, pid, name),
+    groupNames: CB.groupNames,
+    dispatch(s, pid, msg) {
+      switch (msg.type) {
+        case "start": CB.startRound(s, pid); break;
+        case "leave": CB.leave(s, pid); break;
+        case "kick": CB.kick(s, pid, msg.target); break;
+        case "lobby": CB.backToLobby(s, pid); break;
+        case "setCards": CB.setCards(s, pid, Number(msg.n)); break;
+        case "drawDeck": CB.drawDeck(s, pid); break;
+        case "takeDiscard": CB.takeDiscard(s, pid); break;
+        case "cancelTake": CB.cancelTake(s, pid); break;
+        case "swap": CB.swapDrawn(s, pid, msg.key); break;
+        case "discard": CB.discardDrawn(s, pid); break;
+        case "cambio": CB.callCambio(s, pid); break;
+        case "powerPick": CB.powerPick(s, pid, msg); break;
+        case "powerDecide": CB.powerDecide(s, pid, !!msg.swap); break;
+        case "powerDone": CB.powerDone(s, pid); break;
+        case "claim": CB.claimSnap(s, pid); break;
+        case "snapPick": CB.snapPick(s, pid, msg); break;
+        case "give": CB.giveCard(s, pid, msg.key ?? null); break;
+        case "vote": CB.voteReset(s, pid, msg.on !== false); break;
+        default: return false;
+      }
+      return true;
+    },
+  },
+};
+
+class TableBase extends DurableObject {
+  constructor(ctx, env, game) {
+    super(ctx, env);
+    this.game = game;
+    this.A = ADAPTERS[game];
+    this.G = this.A.G;
+    this.state = null;
+    ctx.blockConcurrencyWhile(async () => { this.state = (await ctx.storage.get("state")) ?? null; });
+  }
   get reg() { return registry(this.env); }
 
   async fetch(request) {
     const code = new URL(request.url).pathname.split("/").pop().toUpperCase();
-    if (!this.state) this.state = G.createRoom(code);
+    if (!this.state) this.state = this.G.createRoom(code);
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ pid: null });
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  connectedPids(exclude) {
+  online(exclude) {
     const set = new Set();
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === exclude) continue;
@@ -189,25 +354,22 @@ export class GameRoom extends DurableObject {
     }
     return set;
   }
-
-  send(ws, obj) {
-    try { ws.send(JSON.stringify(obj)); } catch {}
-  }
-
+  send(ws, obj) { try { ws.send(JSON.stringify(obj)); } catch {} }
   broadcast(exclude) {
-    const online = this.connectedPids(exclude);
+    const online = this.online(exclude);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === exclude) continue;
       const pid = ws.deserializeAttachment()?.pid;
-      if (pid) this.send(ws, { type: "state", state: G.viewFor(this.state, pid, online) });
+      if (pid) this.send(ws, { type: "state", state: this.G.viewFor(this.state, pid, online) });
     }
   }
-
   async save() {
     this.state.lastActivity = Date.now();
     await this.ctx.storage.put("state", this.state);
-    const dl = G.nextDeadline(this.state);
-    await this.ctx.storage.setAlarm(dl ?? Date.now() + CLEANUP_MS);
+    await this.ctx.storage.setAlarm(this.G.nextDeadline(this.state) ?? Date.now() + CLEANUP_MS);
+  }
+  runBots() {
+    if (this.A.bots) for (let i = 0; i < 200 && this.G.botStep(this.state); i++);
   }
 
   // Anmelden mit Name + PIN und an den Tisch setzen (oder den eigenen Platz von einem anderen Gerät übernehmen)
@@ -216,11 +378,11 @@ export class GameRoom extends DurableObject {
     if (!r.ok) { this.send(ws, { type: "autherr", msg: r.msg }); return; }
     const s = this.state;
     const mine = s.players.find((p) => p.id === pid);
-    const seat = G.findByName(s, r.name);
+    const seat = s.players.find((p) => nameKey(p.name) === nameKey(r.name));
     if (seat && seat.id !== pid) {
-      if (mine) throw new G.GameError(`Du sitzt hier schon als ${mine.name}.`);
+      if (mine) throw new this.G.GameError(`Du sitzt hier schon als ${mine.name}.`);
       const old = seat.id;
-      G.rebind(s, old, pid);
+      this.state = this.A.rebind(s, old, pid);
       for (const other of this.ctx.getWebSockets()) {
         if (other !== ws && other.deserializeAttachment()?.pid === old) {
           this.send(other, { type: "replaced", msg: `${r.name} hat sich auf einem anderen Gerät angemeldet.` });
@@ -229,77 +391,67 @@ export class GameRoom extends DurableObject {
         }
       }
     } else if (mine) {
-      G.rename(s, pid, r.name);
-    } else if (!G.addPlayer(s, pid, r.name)) {
-      this.send(ws, { type: "error", msg: "Die Runde läuft schon – du schaust zu." });
+      this.A.rename(s, pid, r.name);
+    } else if (!this.G.addPlayer(s, pid, r.name)) {
+      this.send(ws, { type: "error", msg: "Das Spiel läuft schon – du schaust zu." });
     }
     this.send(ws, { type: "authok", name: r.name, created: r.created });
   }
 
-  // Kaki-Stand mit der zentralen Registry abgleichen
+  // Bilanz/Kakis mit der zentralen Registry abgleichen
   async syncGroup() {
     const s = this.state;
     const reg = this.reg;
+    const sh = this.game === "shithead";
     if (s.pendingReset) {
       const names = s.pendingReset; delete s.pendingReset;
-      try { s.group = await reg.reset(names); } catch (e) { console.error(e); s.pendingReset = names; }
+      try { s.group = sh ? await reg.reset(names) : await reg.resetStats(this.game, names); } catch (e) { console.error(e); s.pendingReset = names; }
     }
     if (s.pendingRecord) {
       const rec = s.pendingRecord; delete s.pendingRecord;
-      try { s.group = await reg.record(rec.names, rec.loser); } catch (e) { console.error(e); s.pendingRecord = rec; }
+      try { s.group = sh ? await reg.record(rec.names, rec.loser, rec.places) : await reg.recordStats(this.game, rec.names, rec.scores); } catch (e) { console.error(e); s.pendingRecord = rec; }
     }
-    const names = G.groupNames(s);
+    const names = this.A.groupNames(s);
     if (names.length < 2) { s.group = null; return; }
     if (s.group?.key === groupKey(names)) return;
-    try { s.group = await reg.group(names); } catch (e) { console.error(e); }
+    try { s.group = sh ? await reg.group(names) : await reg.stats(this.game, names); } catch (e) { console.error(e); }
   }
 
   async webSocketMessage(ws, raw) {
     if (typeof raw !== "string" || raw.length > 4000) return;
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
-    const s = this.state;
     const att = ws.deserializeAttachment() || {};
-
+    const before = groupKey(this.A.groupNames(this.state));
     try {
+      this.G.tick(this.state);
       if (msg.type === "hello") {
         const pid = String(msg.pid || "").slice(0, 64);
-        if (!/^[A-Za-z0-9_-]{8,64}$/.test(pid)) throw new G.GameError("Ungültige Spieler-ID.");
+        if (!/^[A-Za-z0-9_-]{8,64}$/.test(pid)) throw new this.G.GameError("Ungültige Spieler-ID.");
         ws.serializeAttachment({ pid });
         // Wer schon am Tisch sitzt, kommt ohne PIN wieder rein. Alle anderen schauen zu, bis sie sich anmelden.
-        const known = s.players.some((p) => p.id === pid);
-        if (!known && msg.name && msg.pin) await this.join(ws, pid, msg.name, msg.pin);
+        const known = this.state.players.find((p) => p.id === pid);
+        if (known) { if (this.game === "glaskugel") GK.addPlayer(this.state, pid, ""); }
+        else if (msg.name && msg.pin) await this.join(ws, pid, msg.name, msg.pin);
       } else {
         const pid = att.pid;
-        if (!pid) throw new G.GameError("Bitte erst beitreten.");
-        G.tick(s);
-        switch (msg.type) {
-          case "join": await this.join(ws, pid, msg.name, msg.pin); break;
-          case "start": G.startRound(s, pid); break;
-          case "leave": G.leave(s, pid); break;
-          case "kick": G.kick(s, pid, msg.target); break;
-          case "lobby": G.backToLobby(s, pid); break;
-          case "rules": G.setRules(s, pid, msg.settings); break;
-          case "swap": G.swapCards(s, pid, Number(msg.hand), Number(msg.up)); break;
-          case "ready": G.setReady(s, pid, msg.ready !== false); break;
-          case "play": G.play(s, pid, Array.isArray(msg.ids) ? msg.ids.map(Number) : []); break;
-          case "playDown": G.playDown(s, pid, Number(msg.idx)); break;
-          case "pickUp": G.pickUp(s, pid); break;
-          case "vote": G.voteReset(s, pid, msg.on !== false); break;
-          case "boards": {
-            const p = s.players.find((x) => x.id === pid);
-            const groups = p ? await this.reg.groupsFor(p.name) : [];
-            this.send(ws, { type: "boards", groups });
-            return;
-          }
-          case "ping": this.send(ws, { type: "pong", now: Date.now() }); return;
-          default: return;
-        }
+        if (!pid) throw new this.G.GameError("Bitte erst beitreten.");
+        if (msg.type === "join") await this.join(ws, pid, msg.name, msg.pin);
+        else if (msg.type === "ping") { this.send(ws, { type: "pong", now: Date.now() }); return; }
+        else if (msg.type === "boards") {
+          const p = this.state.players.find((x) => x.id === pid);
+          const groups = !p ? [] : this.game === "shithead" ? await this.reg.groupsFor(p.name) : await this.reg.statsFor(this.game, p.name);
+          this.send(ws, { type: "boards", groups });
+          return;
+        } else if (!this.A.dispatch(this.state, pid, msg)) return;
       }
     } catch (e) {
-      if (e instanceof G.GameError) this.send(ws, { type: "error", msg: e.message });
+      if (e instanceof this.G.GameError) this.send(ws, { type: "error", msg: e.message });
       else { console.error(e); this.send(ws, { type: "error", msg: "Interner Fehler." }); }
     }
+    // Andere Besetzung → laufende Abstimmung zum Zurücksetzen verfällt
+    if (groupKey(this.A.groupNames(this.state)) !== before) this.state.resetVotes = [];
+    this.runBots();
     await this.syncGroup();
     await this.save();
     this.broadcast();
@@ -309,22 +461,21 @@ export class GameRoom extends DurableObject {
     try { ws.close(1000); } catch {}
     if (this.state) this.broadcast(ws);
   }
-
-  async webSocketError(ws) {
-    if (this.state) this.broadcast(ws);
-  }
+  async webSocketError(ws) { if (this.state) this.broadcast(ws); }
 
   async alarm() {
-    if (!this.state) return;
     const s = this.state;
-    if (G.tick(s)) {
+    if (!s) return;
+    if (this.G.tick(s)) {
+      this.runBots();
+      await this.syncGroup();
       await this.save();
       this.broadcast();
       return;
     }
-    const dl = G.nextDeadline(s);
+    const dl = this.G.nextDeadline(s);
     if (dl) { await this.ctx.storage.setAlarm(dl); return; }
-    if (this.ctx.getWebSockets().length === 0 && Date.now() - s.lastActivity > CLEANUP_MS - 60000) {
+    if (this.ctx.getWebSockets().length === 0 && Date.now() - (s.lastActivity || 0) > CLEANUP_MS - 60000) {
       await this.ctx.storage.deleteAll();
       this.state = null;
       return;
@@ -332,3 +483,8 @@ export class GameRoom extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now() + CLEANUP_MS);
   }
 }
+
+// Der Klassenname „GameRoom“ bleibt für Shithead – so passt alles zum bisherigen Cloudflare-Speicher.
+export class GameRoom extends TableBase { constructor(ctx, env) { super(ctx, env, "shithead"); } }
+export class GlaskugelRoom extends TableBase { constructor(ctx, env) { super(ctx, env, "glaskugel"); } }
+export class CambioRoom extends TableBase { constructor(ctx, env) { super(ctx, env, "cambio"); } }

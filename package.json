@@ -1,12 +1,12 @@
 {
-  "name": "shithead",
+  "name": "kacki-royal",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test game.test.js"
+    "test": "node --test sh-game.test.js gk-game.test.js cb-game.test.js"
   },
   "devDependencies": {
     "wrangler": "^4"

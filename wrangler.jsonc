@@ -1,21 +1,22 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  // Der Name muss "shithead" bleiben – dort liegen die Konten, PINs und Kakis.
   "name": "shithead",
   "main": "index.js",
   "compatibility_date": "2026-06-01",
-  "assets": {
-    "directory": ".",
-    "binding": "ASSETS"
-  },
+  "assets": { "directory": ".", "binding": "ASSETS" },
   "durable_objects": {
     "bindings": [
       { "name": "GAME_ROOM", "class_name": "GameRoom" },
-      { "name": "REGISTRY", "class_name": "Registry" }
+      { "name": "REGISTRY", "class_name": "Registry" },
+      { "name": "GLASKUGEL_ROOM", "class_name": "GlaskugelRoom" },
+      { "name": "CAMBIO_ROOM", "class_name": "CambioRoom" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["GameRoom"] },
-    { "tag": "v2", "new_sqlite_classes": ["Registry"] }
+    { "tag": "v2", "new_sqlite_classes": ["Registry"] },
+    { "tag": "v3", "new_sqlite_classes": ["GlaskugelRoom", "CambioRoom"] }
   ],
   "observability": { "enabled": true }
 }

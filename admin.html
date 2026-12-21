@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Shithead Admin</title>
+  <title>Kacki Royal Admin</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔑</text></svg>">
   <style>
     :root { --felt: #3b1d3f; --cream: #fbf7ef; --ink: #1d1220; --gold: #f2c14e; --hot: #f2545b; --muted: #7a6a7d; }
@@ -37,7 +37,7 @@
 </head>
 <body>
 <main>
-  <h1>Shithead Admin</h1>
+  <h1>Kacki Royal Admin</h1>
 
   <section id="login">
     <h2>Admin-Schlüssel</h2>
@@ -57,8 +57,13 @@
   </section>
 
   <section id="groups" hidden>
-    <h2>Kakis pro Besetzung</h2>
+    <h2>Shithead: Kakis pro Besetzung</h2>
     <div id="glist"></div>
+  </section>
+
+  <section id="stats" hidden>
+    <h2>Glaskugel &amp; Cambio: Bilanz pro Besetzung</h2>
+    <div id="slist"></div>
   </section>
 </main>
 <script>
@@ -77,8 +82,14 @@
 
   async function load() {
     try {
-      const { users, groups } = await api({ op: "list" });
-      $("login").hidden = true; $("users").hidden = false; $("groups").hidden = false;
+      const { users, groups, stats = [] } = await api({ op: "list" });
+      $("login").hidden = true; $("users").hidden = false; $("groups").hidden = false; $("stats").hidden = false;
+      const GAME = { glaskugel: ["Glaskugel", "Partie", "Partien"], cambio: ["Cambio", "Runde", "Runden"] };
+      $("slist").innerHTML = stats.map((g) => `<div class="grp">
+        <div class="row" style="justify-content:space-between"><b>${esc(GAME[g.game]?.[0] ?? g.game)} · ${esc(g.members.join(", "))}</b><span>${g.played} ${g.played === 1 ? GAME[g.game]?.[1] : GAME[g.game]?.[2]} · zuletzt ${date(g.last)}</span></div>
+        <div class="kk">${g.members.map((n) => { const k = n.toLocaleLowerCase("de"); return `<span>${esc(n)}: <b>🏆 ${g.wins[k] ?? 0}</b> · Ø ${g.played ? Math.round(((g.points[k] ?? 0) / g.played) * 10) / 10 : 0}</span>`; }).join("")}</div>
+        <div class="row"><button data-sreset="${esc(g.key)}" data-sgame="${esc(g.game)}">Auf 0 setzen</button><button class="del" data-sdel="${esc(g.key)}" data-sgame="${esc(g.game)}">Löschen</button></div>
+      </div>`).join("") || `<p>Noch keine Partie gespielt.</p>`;
       $("ulist").innerHTML = users.map((u) => `<tr>
         <td><b>${esc(u.name)}</b>${u.locked ? `<span class="lock">gesperrt</span>` : ""}</td>
         <td class="pinval">${esc(u.pin)}</td>
@@ -92,7 +103,7 @@
         <div class="row"><button data-greset="${esc(g.key)}">Auf 0 setzen</button><button class="del" data-gdel="${esc(g.key)}">Löschen</button></div>
       </div>`).join("") || `<p>Noch keine Runde gespielt.</p>`;
     } catch (e) {
-      $("login").hidden = false; $("users").hidden = true; $("groups").hidden = true;
+      $("login").hidden = false; $("users").hidden = true; $("groups").hidden = true; $("stats").hidden = true;
       $("loginmsg").textContent = key ? e.message : "";
     }
   }
@@ -119,6 +130,12 @@
       } else if (b.dataset.greset) {
         if (!confirm("Kakis dieser Besetzung auf 0 setzen?")) return;
         await api({ op: "resetgroup", key: b.dataset.greset });
+      } else if (b.dataset.sreset) {
+        if (!confirm("Bilanz dieser Besetzung auf 0 setzen?")) return;
+        await api({ op: "resetstats", game: b.dataset.sgame, key: b.dataset.sreset });
+      } else if (b.dataset.sdel) {
+        if (!confirm("Diese Besetzung komplett löschen?")) return;
+        await api({ op: "delstats", game: b.dataset.sgame, key: b.dataset.sdel });
       } else if (b.dataset.gdel) {
         if (!confirm("Diese Besetzung komplett löschen?")) return;
         await api({ op: "delgroup", key: b.dataset.gdel });
