@@ -13,6 +13,10 @@ Euer Spieletisch im Browser: **Shithead**, **Glaskugel** und **Cambio** – mit 
 - Nach 5 falschen PINs ist der Name 10 Minuten gesperrt.
 - Profilbilder für Raffi, Lauren, Demi und Lukas gibt es in allen Spielen.
 
+## Shithead in 3D
+Shithead startet in einer 3D-Ansicht aus der Ich-Perspektive: runder Tisch, Avatare mit Profilfoto, Karten fliegen von den Mitspielern auf den Stapel, Verbrennen mit Funken, Aufnehmen mit Wackler, und am Ende wird der Shithead per Toilette weggespült. Bedienung: Karte antippen (nochmal tippen = legen) oder nach oben wischen. Ton und Umschalter auf 2D gibt es oben bzw. im Menü (☰). Geräte ohne 3D-Unterstützung bekommen automatisch die 2D-Ansicht.
+Technik: [Three.js](https://threejs.org) (MIT-Lizenz, `three.module.min.js` + `three.core.min.js`, siehe `THREE-LICENSE.txt`).
+
 ## Bilanz pro Besetzung
 Jede genaue Spielerkombination hat ihre eigene Bilanz – pro Spiel:
 | Spiel | Was gezählt wird |
@@ -35,7 +39,8 @@ Läuft im Cloudflare-Worker **`shithead`** (der Name muss so bleiben – dort li
 | `index.html`, `hub.js`, `hub.css` | Startseite Kacki Royal |
 | `account.js` | Gemeinsame Konten, Profilbilder, Anmeldefelder, Bilanz-Anzeige |
 | `index.js` | Cloudflare Worker: Tische aller Spiele + zentrale Registry (Konten & Bilanzen) |
-| `shithead.html`, `sh-*.js`, `sh-style.css` | Shithead |
+| `shithead.html`, `sh-*.js`, `sh-style.css` | Shithead (`sh-3d.js` = 3D-Ansicht) |
+| `three.module.min.js`, `three.core.min.js` | 3D-Bibliothek Three.js |
 | `glaskugel.html`, `gk-*.js`, `gk-style.css` | Glaskugel |
 | `cambio.html`, `cb-*.js`, `cb-style.css` | Cambio |
 | `admin.html` | Admin-Seite |

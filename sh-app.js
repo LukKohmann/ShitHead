@@ -147,6 +147,90 @@ function avatar(id, name) {
 
 // ------------------------------------------------------------------ Rendern
 // Neu zeichnen, ohne dass ein Eingabefeld den Fokus verliert (sonst geht am Handy die Tastatur wieder zu)
+// ------------------------------------------------------------------ 3D-Ansicht (Ich-Perspektive)
+const glOK = (() => { try { const c = document.createElement("canvas"); return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl"))); } catch { return false; } })();
+let view3d = glOK && store.get("sh_view") !== "2d";
+let soundOn = store.get("sh_sound") !== "0";
+let scene3d = null, scene3dLoading = null;
+const stage = (() => { const d = document.createElement("div"); d.id = "stage3d"; d.style.display = "none"; document.body.prepend(d); return d; })();
+const in3d = () => view3d && !!S && !!me() && ["swap", "playing", "over"].includes(S.phase);
+function ensureScene() {
+  if (scene3d || scene3dLoading) return;
+  scene3dLoading = import("./sh-3d.js").then((m) => {
+    scene3d = m.createTable3D(stage, { face: cardFaceSVG, photo: photoFor, onPick: on3dPick, onSwipe: on3dSwipe });
+    scene3d.setSound(soundOn);
+    window.__sh3d = scene3d; // für Tests
+    window.__playable = () => [...view3dState().playable];
+    scene3dLoading = null;
+    render();
+  }).catch((e) => { console.error(e); view3d = false; scene3dLoading = null; toast("3D geht auf diesem Gerät nicht – zeige 2D.", "error"); render(); });
+}
+function view3dState() {
+  const pool = playablePool();
+  const playable = new Set(myTurn() ? pool.filter((c) => canPlay(c.r, S.pile)).map((c) => c.id) : []);
+  const src = source();
+  return {
+    pid, hand: orderedHand(), sel: ui.sel, swapPick: ui.swapPick, playable,
+    dimHand: myTurn() && src === "hand", dimUp: myTurn() && src === "up",
+    canDrop: myTurn() && ui.sel.size > 0,
+    color: colorOf, kakis: kakiOf,
+  };
+}
+function on3dPick(pick) {
+  if (!S) return;
+  if (S.phase === "swap") {
+    if (pick.kind === "hand" || pick.kind === "up") swapTap(pick.kind, pick.id);
+    render(); return;
+  }
+  if (S.phase !== "playing") return;
+  if (pick.kind === "pile") { if (myTurn() && ui.sel.size) playSelected(); else if (mustPickUp()) toast("Nichts passt – tippe auf „Stapel aufnehmen“."); return; }
+  if (pick.kind === "down") {
+    if (!myTurn()) return toast(`${pname(S.current)} ist dran.`);
+    if (source() !== "down") return toast("Verdeckte Karten kommen erst ganz zum Schluss.");
+    send("playDown", { idx: pick.idx }); return;
+  }
+  tapCard(pick.id);
+  render();
+}
+function on3dSwipe(pick) {
+  if (S?.phase !== "playing") { render(); return; }
+  const pool = playablePool();
+  const card = pool.find((c) => c.id === pick.id);
+  if (!card) { toast(source() === "up" ? "Erst deine offenen Karten." : "Diese Karte geht gerade nicht."); render(); return; }
+  if (!myTurn()) { toast(`${pname(S.current)} ist dran.`); render(); return; }
+  if (!canPlay(card.r, S.pile)) { toast(`${rankName(card.r)} passt nicht – gefordert: ${requirementText(S.pile, cfg())}.`, "error"); render(); return; }
+  if (![...ui.sel].some((id) => pool.find((c) => c.id === id)?.r === card.r)) selectRank(card, pool, true);
+  playSelected();
+}
+
+function hud3dView() {
+  const mine = me();
+  const status = statusLine();
+  const top = S.pile[S.pile.length - 1];
+  const topFn = top && fnOf(top.r, cfg());
+  const special = topFn && FUNCTIONS[topFn].text;
+  const lastLog = S.log.filter((l) => !l.to).slice(-1).map((l) => esc(l.text)).join("");
+  return `<div class="hud3d">
+    <div class="hud-top">
+      <button class="btn mini" data-act="menu">☰ ${esc(S.code)}</button>
+      <div class="hud-status ${status.mine ? "mine" : ""} ${status.bad ? "bad" : ""}">
+        <div class="big">${esc(status.big)}</div>
+        ${status.sub ? `<div class="sub">${esc(status.sub)}</div>` : ""}
+        ${special && S.phase === "playing" ? `<div class="special">${esc(rankName(top.r))}: ${esc(special)}</div>` : ""}
+        <div class="ticker ${anim.freshLog ? "fresh" : ""}">${lastLog}</div>
+      </div>
+      <div class="hud-r">
+        <button class="btn mini icon" data-act="sound" aria-label="${soundOn ? "Ton aus" : "Ton an"}">${soundOn ? "🔊" : "🔇"}</button>
+        <button class="btn mini" data-act="rules">Regeln</button>
+      </div>
+    </div>
+    <div class="hud-bottom">
+      ${mine?.place ? `<span class="tag place ${mine.place === S.players.length ? "loser" : ""}">${mine.place === S.players.length ? "💩 Du bist der Shithead" : `Du bist fertig – ${mine.place}. Platz`}</span>` : ""}
+      <div class="actions">${actionsHTML()}</div>
+    </div>
+  </div>`;
+}
+
 function render() {
   const a = document.activeElement;
   const keep = a && $app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)
@@ -170,7 +254,11 @@ function renderInner() {
   if (!room) { location.replace("/?spiel=shithead"); return; }
   else if (!S) $app.innerHTML = `<div class="screen"><div class="home"><h1 class="mark">Shithead</h1><p class="tag">${everConnected ? "Lade Tisch …" : "Verbinde …"}</p></div></div>`;
   else if (S.phase === "lobby") $app.innerHTML = lobbyView();
+  else if (in3d()) $app.innerHTML = hud3dView();
   else $app.innerHTML = tableView();
+  const use3d = !!S && in3d();
+  document.body.classList.toggle("is3d", use3d);
+  if (use3d) { ensureScene(); if (scene3d) { scene3d.show(true); } } else if (scene3d) scene3d.show(false);
   $app.insertAdjacentHTML("beforeend", sheetView());
   if (room && S && !wsOpen) $app.insertAdjacentHTML("beforeend", `<div class="conn">Verbindung weg – verbinde neu …</div>`);
   const sh2 = document.querySelector(".sheet");
@@ -178,7 +266,11 @@ function renderInner() {
   if (anim.fresh) { flyMoves(anim.fresh, anim.rects); anim.fresh = null; }
   if (anim.burn) { $app.querySelector(".pilebox")?.classList.add("burning"); anim.burn = false; }
   anim.seenHand = new Set(S?.hand?.map((c) => c.id) ?? []);
-  fitHand();
+  if (use3d && scene3d) {
+    const hb = $app.querySelector(".hud-bottom");
+    scene3d.setInsets(hb ? hb.getBoundingClientRect().height + 8 : 80);
+    scene3d.update(S, view3dState());
+  } else fitHand();
 }
 
 function homeView() {
@@ -374,6 +466,23 @@ function handHTML() {
   }).join("");
 }
 
+function actionsHTML() {
+  const mine = me();
+  const selTypes = [...ui.sel].map((id) => [...S.hand, ...(mine?.up ?? [])].find((c) => c && c.id === id)).filter(Boolean);
+  let actions = "";
+  if (S.phase === "swap" && mine && !mine.gone) actions += mine.ready
+    ? `<button class="btn ghost" data-act="unready">Doch noch tauschen</button>`
+    : `<button class="btn gold" data-act="ready">Bereit</button>`;
+  if (myTurn()) {
+    if (selTypes.length) actions += `<button class="btn gold" data-act="play">${selTypes.length > 1 ? `${selTypes.length}× ` : ""}${esc(rankName(selTypes[0].r))} legen</button>
+      <button class="btn ghost mini" data-act="clearSel">Abwählen</button>`;
+    if (mustPickUp()) actions += `<button class="btn hot" data-act="pickUp">Stapel aufnehmen (${S.pileCount})</button>`;
+  }
+  if (ui.custom && S.hand.length > 1 && S.phase !== "over") actions += `<button class="btn ghost mini" data-act="autosort">Auto-Sortieren</button>`;
+  if (S.phase === "over") actions += isHost() ? `<button class="btn gold" data-act="start">Nächste Runde</button>` : `<span class="hint light">Warte auf ${esc(pname(S.hostId))} …</span>`;
+  return actions;
+}
+
 function tableView() {
   const mine = me();
   const order = seatOrder();
@@ -391,19 +500,7 @@ function tableView() {
   const topFn = top && fnOf(top.r, cfg());
   const special = topFn && FUNCTIONS[topFn].text;
 
-  const selTypes = [...ui.sel].map((id) => [...S.hand, ...(mine?.up ?? [])].find((c) => c && c.id === id)).filter(Boolean);
-  let actions = "";
-  if (S.phase === "swap" && mine && !mine.gone) actions += mine.ready
-    ? `<button class="btn ghost" data-act="unready">Doch noch tauschen</button>`
-    : `<button class="btn gold" data-act="ready">Bereit</button>`;
-  if (myTurn()) {
-    if (selTypes.length) actions += `<button class="btn gold" data-act="play">${selTypes.length > 1 ? `${selTypes.length}× ` : ""}${esc(rankName(selTypes[0].r))} legen</button>
-      <button class="btn ghost mini" data-act="clearSel">Abwählen</button>`;
-    if (mustPickUp()) actions += `<button class="btn hot" data-act="pickUp">Stapel aufnehmen (${S.pileCount})</button>`;
-  }
-  if (ui.custom && S.hand.length > 1 && S.phase !== "over") actions += `<button class="btn ghost mini" data-act="autosort">Auto-Sortieren</button>`;
-  if (S.phase === "over") actions += isHost() ? `<button class="btn gold" data-act="start">Nächste Runde</button>` : `<span class="hint light">Warte auf ${esc(pname(S.hostId))} …</span>`;
-
+  const actions = actionsHTML();
   const canDrop = myTurn() && ui.sel.size > 0;
   const lastLog = S.log.filter((l) => !l.to).slice(-2).map((l) => esc(l.text)).join("<br>");
 
@@ -480,7 +577,10 @@ function flyMoves(last, old) {
 // ------------------------------------------------------------------ Dialoge
 function sheetView() {
   if (!S) return "";
-  if (S.phase === "over" && !ui.sheet) return wrap(resultSheet());
+  if (S.phase === "over" && !ui.sheet) {
+    if (scene3d && in3d() && scene3d.finaleRunning) { clearTimeout(anim.finaleT); anim.finaleT = setTimeout(render, 400); return ""; }
+    return wrap(resultSheet());
+  }
   if (!ui.sheet) return "";
   if (ui.sheet.type === "rules") return wrap(rulesSheet());
   if (ui.sheet.type === "menu") return wrap(menuSheet());
@@ -573,6 +673,7 @@ function menuSheet() {
     <button class="btn gold block" data-act="share">Einladungslink teilen</button>
     ${me() ? `<button class="btn ghost block" data-act="boards">Bestenliste</button>` : ""}
     <button class="btn ghost block" data-act="settings">${isHost() && (S.phase === "lobby" || S.phase === "over") ? "Sonderkarten einstellen" : "Sonderkarten ansehen"}</button>
+    ${glOK ? `<button class="btn ghost block" data-act="view3d">${view3d ? "Zur 2D-Ansicht wechseln" : "Zur 3D-Ansicht wechseln (Ich-Perspektive)"}</button>` : ""}
     ${isHost() ? `<button class="btn ghost block" data-act="lobbyconfirm">Spiel beenden &amp; zur Lobby</button>` : ""}
     <button class="btn ghost block" data-act="exit">Zur Startseite</button>
     ${isHost() ? `<p class="hint">Ist jemand weg? Als Gastgeber tippst du auf seinen Namen, um ihn aus der Runde zu nehmen.</p>` : ""}
@@ -669,6 +770,29 @@ function playSelected() {
 }
 
 let lastTap = { id: null, t: 0 };
+
+// Tauschen vor dem Start: erst Handkarte, dann offene Karte (oder umgekehrt)
+function swapTap(key, id) {
+  const pick = ui.swapPick || {};
+  if (pick[key] === id) { ui.swapPick = null; return; }
+  pick[key] = id;
+  if (pick.hand && pick.up) { send("swap", { hand: pick.hand, up: pick.up }); ui.swapPick = null; }
+  else ui.swapPick = pick;
+}
+// Karte antippen: wählt alle gleichen aus; zweimal schnell = legen
+function tapCard(id) {
+  const pool = playablePool();
+  const card = pool.find((c) => c.id === id);
+  if (!card) return false;
+  const t = performance.now();
+  const dbl = lastTap.id === id && t - lastTap.t < 380;
+  lastTap = { id, t };
+  if (dbl) { selectRank(card, pool, true); playSelected(); return false; }
+  const selRank = [...ui.sel].map((x) => pool.find((c) => c.id === x)?.r)[0];
+  if (selRank === card.r && ui.sel.has(id)) ui.sel.delete(id); // einzelne Karte wieder abwählen
+  else selectRank(card, pool, selRank !== card.r);
+  return true;
+}
 let suppressClick = 0, suppressEl = null;
 $app.addEventListener("click", async (e) => {
   if (performance.now() < suppressClick && suppressEl?.contains(e.target)) return;
@@ -703,31 +827,10 @@ $app.addEventListener("click", async (e) => {
     case "pickUp": send("pickUp"); return;
     case "playDown": send("playDown", { idx: Number(el.dataset.idx) }); return;
     case "play": playSelected(); return;
-    case "swapHand": case "swapUp": {
-      const id = Number(el.dataset.id);
-      const pick = ui.swapPick || {};
-      const key = act === "swapHand" ? "hand" : "up";
-      if (pick[key] === id) { ui.swapPick = null; break; }
-      pick[key] = id;
-      if (pick.hand && pick.up) { send("swap", { hand: pick.hand, up: pick.up }); ui.swapPick = null; }
-      else ui.swapPick = pick;
-      break;
-    }
-    case "pickCard": {
-      const id = Number(el.dataset.id);
-      const pool = playablePool();
-      const card = pool.find((c) => c.id === id);
-      if (!card) return;
-      const t = performance.now();
-      const dbl = lastTap.id === id && t - lastTap.t < 380;
-      lastTap = { id, t };
-      if (dbl) { selectRank(card, pool, true); playSelected(); return; }
-      const selRank = [...ui.sel].map((x) => pool.find((c) => c.id === x)?.r)[0];
-      if (selRank === card.r && ui.sel.has(id)) {
-        ui.sel.delete(id); // einzelne Karte wieder abwählen
-      } else selectRank(card, pool, selRank !== card.r);
-      break;
-    }
+    case "swapHand": case "swapUp": swapTap(act === "swapHand" ? "hand" : "up", Number(el.dataset.id)); break;
+    case "pickCard": if (tapCard(Number(el.dataset.id)) === false) return; break;
+    case "view3d": view3d = !view3d; store.set("sh_view", view3d ? "3d" : "2d"); ui.sheet = null; break;
+    case "sound": soundOn = !soundOn; store.set("sh_sound", soundOn ? "1" : "0"); scene3d?.setSound(soundOn); break;
     case "clearSel": ui.sel.clear(); break;
     case "autosort": ui.custom = false; toast("Karten wieder automatisch sortiert."); break;
     case "settings": ui.sheet = { type: "settings" }; ui.draft = JSON.parse(JSON.stringify(cfg())); break;
