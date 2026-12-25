@@ -345,3 +345,31 @@ input.pin { letter-spacing: .5em; font-weight: 800; font-variant-numeric: tabula
 .board .stab td { border-top-color: #ddd4c2; }
 .board .stab th { color: #6f8590; }
 .nowtag { font-size: 12px; font-weight: 700; color: #8a6414; }
+
+/* ---------- 3D-Ansicht: Wahrsager-Tisch hinten, Bedienelemente darüber ---------- */
+#stage3d { position: fixed; inset: 0; z-index: 0; background: #08131b; }
+#stage3d canvas { display: block; }
+body.is3d #app { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+body.is3d .scrim, body.is3d .conn { pointer-events: auto; }
+.hud3d { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+.hud-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.hud-top > .btn, .hud-r, .hud-bottom .prompt, .hud-bottom .mychip { pointer-events: auto; }
+.hud-r { display: flex; gap: 6px; }
+.btn.icon { padding-left: .6em; padding-right: .6em; }
+.hud3d .btn.mini { background: rgba(13, 26, 36, .72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.hud-status { justify-self: center; text-align: center; max-width: 560px; padding: 6px 16px 7px; border-radius: 16px; background: rgba(13, 26, 36, .66); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.hud-status .big { font-weight: 800; font-size: clamp(15px, 2.5vh, 19px); line-height: 1.25; }
+.hud-status .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.hud-status.mine { box-shadow: 0 0 0 2px var(--candle), 0 0 24px rgba(255, 207, 122, .35); }
+.hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.hud-bottom .prompt:not(.glow) { background: rgba(13, 26, 36, .66); }
+.hud-bottom .prompt.glow { background: rgba(13, 26, 36, .82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.mychip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: rgba(13, 26, 36, .72); font-size: 14px; }
+.mychip .av { width: 26px; height: 26px; font-size: 13px; }
+.mychip b { color: var(--candle); }
+.mychip.hit span { color: var(--ok); font-weight: 700; }
+@media (max-width: 600px) {
+  .hud-top { grid-template-columns: auto auto; }
+  .hud-status { grid-column: 1 / -1; grid-row: 2; }
+  .hud-r { justify-self: end; }
+}

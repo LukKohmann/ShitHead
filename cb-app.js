@@ -1,6 +1,7 @@
 import { GAME_NAME, RULES, POWERS, cardName, cardValue } from "./cb-cards.js";
 import { cardFaceSVG } from "./cb-cardart.js";
 import { photoFor, sharedName, setSharedName, takePendingAuth, lookupName, authFieldsHTML, readAuthForm, statsPanelHTML, boardsHTML, nameKey } from "./account.js";
+import { winterOn, startSnow, screenSplat, throwBall, sounds } from "./winter.js";
 
 // ------------------------------------------------------------------ Grundlagen
 const $app = document.getElementById("app");
@@ -155,6 +156,114 @@ function looseCard(c, cls = "") {
   return `<span class="pc up ${cls}">${cardFaceSVG(c)}</span>`;
 }
 
+// ------------------------------------------------------------------ 3D-Ansicht (Ich-Perspektive)
+const glOK = (() => { try { const c = document.createElement("canvas"); return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl"))); } catch { return false; } })();
+let view3d = glOK && store.get("cb_view") !== "2d";
+let soundOn = store.get("kr_sound") !== "0";
+let scene3d = null, scene3dLoading = null;
+// Winter-Special (24.–27.12.): leiser Schneefall über dem Tisch
+const WINTER = winterOn();
+if (WINTER) startSnow({ density: 0.3, z: 1 });
+const stage = (() => { const d = document.createElement("div"); d.id = "stage3d"; d.style.display = "none"; document.body.prepend(d); return d; })();
+const in3d = () => view3d && !!S && !!me() && ["memorize", "playing", "scoring"].includes(S.phase);
+function ensureScene() {
+  if (scene3d || scene3dLoading) return;
+  scene3dLoading = import("./cb-3d.js").then((m) => {
+    scene3d = m.createTable3D(stage, {
+      face: cardFaceSVG, photo: photoFor, color: colorOf, powerName: (kind) => Object.values(POWERS).find((x) => x.kind === kind)?.name ?? "",
+      onPick: on3dPick, onDrop: on3dDrop, onCancel: () => render(),
+    });
+    scene3d.setSound(soundOn);
+    window.__cb3d = scene3d; // für Tests
+    window.__cbMode = () => tapMode();
+    window.__cbState = () => S;
+    scene3dLoading = null;
+    render();
+  }).catch((e) => { console.error(e); view3d = false; scene3dLoading = null; toast("3D geht auf diesem Gerät nicht – zeige 2D.", "error"); render(); });
+}
+const myStartNow = () => S.phase === "playing" && S.turn?.pid === pid && S.turn.stage === "start" && !S.power && !S.snap;
+function view3dState() {
+  const t = S.turn;
+  const holding = t?.pid === pid && !!t.drawn;
+  const top = S.discard[S.discard.length - 1];
+  return {
+    pid, mode: tapMode(), drawn: holding ? t.drawn : null, holdingMine: holding,
+    canDraw: myStartNow(), pileAct: (myStartNow() && !!top) || holding,
+  };
+}
+function slotAct(owner, key) {
+  const mode = tapMode();
+  if (!mode) return;
+  if (mode.act === "swap") send("swap", { key });
+  else if (mode.act === "power") send("powerPick", { owner, key });
+  else if (mode.act === "snap") send("snapPick", { owner, key });
+  else if (mode.act === "give") send("give", { key });
+}
+function pileAct() {
+  const t = S.turn;
+  if (t?.pid === pid && t.drawn) send(t.from === "deck" ? "discard" : "cancelTake");
+  else if (myStartNow()) send("takeDiscard");
+}
+function on3dPick(pick) {
+  if (!S) return;
+  if (pick.kind === "slot") slotAct(pick.owner, pick.key);
+  else if (pick.kind === "deck") send("drawDeck");
+  else if (pick.kind === "pile") pileAct();
+  else if (pick.kind === "held") toast(touchUI ? "Wisch die Karte auf eine deiner Karten oder auf die Ablage." : "Zieh die Karte auf eine deiner Karten oder auf die Ablage.");
+}
+function on3dDrop(pick, target) {
+  const t = S?.turn;
+  if (pick.kind !== "held" || t?.pid !== pid || t.stage !== "drawn") { render(); return; }
+  if (target.kind === "slot" && target.owner === pid) send("swap", { key: target.key });
+  else if (target.kind === "pile") pileAct();
+  else render();
+}
+function hud3dView() {
+  const status = statusLine();
+  const mine = me();
+  const t = S.turn, sn = S.snap;
+  const top = S.discard[S.discard.length - 1];
+  const holding = t?.pid === pid && t.drawn;
+  const power = top && POWERS[top.r];
+  let actions = "";
+  if (S.phase === "playing" && mine && !mine.gone) {
+    if (sn && !sn.give && !sn.claims?.[pid]) actions += `<button class="snapbtn" data-act="claim"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100" data-ring data-deadline="${sn.until}" data-span="${RULES.SNAP_MS}"/></svg><span>Hab ich!</span></button>`;
+    if (sn?.give?.pid === pid) actions += `<button class="btn ghost" data-act="giveNone">Nichts geben</button>`;
+    if (S.power?.pid === pid) {
+      if (S.power.stage === "decide") actions += `<button class="btn brass" data-act="swapYes">Tauschen</button><button class="btn ghost" data-act="swapNo">Nicht tauschen</button>`;
+      else if (S.power.stage === "show") actions += `<button class="btn brass" data-act="powerDone">Fertig</button>`;
+      else actions += `<button class="btn ghost" data-act="powerDone">Verzichten</button>`;
+    }
+    if (myStartNow() && !S.cambio) actions += `<button class="btn cambio ${ui.cambioArm ? "armed" : ""}" data-act="cambio">${ui.cambioArm ? "Sicher? Cambio!" : "Cambio rufen"}</button>`;
+  }
+  if (S.phase === "scoring" && ui.sheet?.type === "closedScore") actions += `<button class="btn brass" data-act="close">Ergebnis</button>`;
+  const lastLog = S.log.filter((l) => !l.to).slice(-1).map((l) => esc(l.text)).join("");
+  const hint = holding ? `${t.from === "deck" && POWERS[t.drawn.r] ? `<b>${esc(POWERS[t.drawn.r].name)}</b> · ` : ""}${touchUI ? "Wischen" : "Ziehen"}: auf deine Karte = tauschen, auf die Ablage = ${t.from === "deck" ? "wegwerfen" : "zurücklegen"}`
+    : myStartNow() ? "Tippe auf den Stapel oder die Ablage." : "";
+  return `<div class="hud3d">
+    <div class="hud-top">
+      <button class="btn mini" data-act="menu">☰ ${esc(S.code)}</button>
+      <div class="hud-status ${status.mine ? "mine" : ""} ${S.cambio && S.phase === "playing" ? "cam" : ""}">
+        ${S.phase === "memorize" ? `<div class="memo">${Math.ceil((S.memorizeUntil - serverNow()) / 1000)}</div>` : ""}
+        <div class="big">${esc(status.big)}</div>
+        ${status.sub ? `<div class="sub">${esc(status.sub)}</div>` : ""}
+        ${status.dl ? `<div class="bar"><i data-deadline="${status.dl}" data-span="${status.span}"></i></div>` : ""}
+        ${power && S.phase === "playing" && !S.power && !holding ? `<div class="powerhint">${esc(top.r === "J" ? "Bube" : top.r === "Q" ? "Dame" : top.r)} = ${esc(POWERS[top.r].name)}</div>` : ""}
+        <div class="ticker">${lastLog}</div>
+      </div>
+      <div class="hud-r">
+        <button class="btn mini icon" data-act="sound" aria-label="${soundOn ? "Ton aus" : "Ton an"}">${soundOn ? "🔊" : "🔇"}</button>
+        <button class="btn mini" data-act="scores">Punkte</button>
+      </div>
+    </div>
+    <div class="hud-bottom">
+      ${hint ? `<div class="hud-hint">${hint}</div>` : ""}
+      <div class="actions">${actions}</div>
+      ${mine ? `<div class="mychip">${avatar(pid, mine.name)}<span>Du</span><b>${mine.total}</b>${S.cambio?.by === pid ? `<span class="tag cambio">Cambio!</span>` : ""}</div>` : ""}
+    </div>
+  </div>`;
+}
+
 // ------------------------------------------------------------------ Rendern
 // Neu zeichnen, ohne dass ein Eingabefeld den Fokus verliert (sonst geht am Handy die Tastatur wieder zu)
 function render() {
@@ -179,7 +288,16 @@ function renderInner() {
   if (!room) { location.replace("/?spiel=cambio"); return; }
   else if (!S) $app.innerHTML = `<div class="screen"><div class="home"><h1 class="mark">Cambio</h1><p class="tag">${everConnected ? "Lade Tisch …" : "Verbinde …"}</p></div></div>`;
   else if (S.phase === "lobby") $app.innerHTML = lobbyView();
+  else if (in3d()) $app.innerHTML = hud3dView();
   else $app.innerHTML = tableView();
+  const use3d = !!S && in3d();
+  document.body.classList.toggle("is3d", use3d);
+  if (use3d) { ensureScene(); scene3d?.show(true); } else scene3d?.show(false);
+  if (use3d && scene3d) {
+    const hb = $app.querySelector(".hud-bottom");
+    scene3d.setInsets(hb ? hb.getBoundingClientRect().height + 8 : 80);
+    scene3d.update(S, view3dState()); // vor den Blättern: das Aufdecken startet hier
+  }
   $app.insertAdjacentHTML("beforeend", sheetView());
   if (room && S && !wsOpen) $app.insertAdjacentHTML("beforeend", `<div class="conn">Verbindung weg – verbinde neu …</div>`);
   const sh2 = document.querySelector(".sheet");
@@ -187,6 +305,7 @@ function renderInner() {
   // gesehene offene Karten merken (für die Umdreh-Animation)
   anim.seen = new Set([...$app.querySelectorAll(".pc.up[data-owner]")].map((e) => `${e.dataset.owner}:${e.dataset.key}`));
   anim.topId = S?.discard?.length ? S.discard[S.discard.length - 1].id : null;
+  if (use3d) { anim.fresh = null; return; }
   flyInHeld();
   if (anim.fresh) { flyMoves(anim.fresh, anim.rects); anim.fresh = null; }
 }
@@ -375,7 +494,11 @@ function tableView() {
 // ------------------------------------------------------------------ Dialoge
 function sheetView() {
   if (!S) return "";
-  if (S.phase === "scoring" && ui.sheet?.type !== "closedScore" && !ui.sheet) return wrap(scoreSheet(true));
+  if (S.phase === "scoring" && ui.sheet?.type !== "closedScore" && !ui.sheet) {
+    // In 3D erst die Karten aufdecken lassen, dann das Ergebnis zeigen
+    if (scene3d && in3d() && scene3d.revealing) { clearTimeout(anim.revealT); anim.revealT = setTimeout(render, 400); return ""; }
+    return wrap(scoreSheet(true));
+  }
   if (!ui.sheet) return "";
   const t = ui.sheet.type;
   if (t === "rules") return wrap(rulesSheet());
@@ -424,6 +547,7 @@ function menuSheet() {
     <button class="btn brass block" data-act="share">Einladungslink teilen</button>
     ${me() ? `<button class="btn ghost block" data-act="boards">Bestenliste</button>` : ""}
     ${isHost() ? `<button class="btn ghost block" data-act="lobbyconfirm">Spiel beenden &amp; zur Lobby</button>` : ""}
+    ${glOK && me() ? `<button class="btn ghost block" data-act="view3d">${view3d ? "Zur 2D-Ansicht wechseln" : "Zur 3D-Ansicht wechseln (Ich-Perspektive)"}</button>` : ""}
     <button class="btn ghost block" data-act="exit">Zur Startseite</button>
     ${isHost() ? `<p class="hint">Ist jemand weg? Als Gastgeber tippst du auf seinen Namen, um ihn aus der Runde zu nehmen.</p>` : ""}
     <button class="btn ghost" data-act="close">Zurück</button>`;
@@ -500,6 +624,8 @@ $app.addEventListener("click", async (e) => {
     case "vote": send("vote", { on: el.dataset.on === "1" }); return;
     case "scores": ui.sheet = { type: "scores" }; break;
     case "menu": ui.sheet = { type: "menu" }; break;
+    case "view3d": view3d = !view3d; store.set("cb_view", view3d ? "3d" : "2d"); ui.sheet = null; break;
+    case "sound": soundOn = !soundOn; store.set("kr_sound", soundOn ? "1" : "0"); scene3d?.setSound(soundOn); break;
     case "exit": goHome(); return;
     case "portraitok": document.body.classList.add("portrait-ok"); store.set("cb_portrait", "1"); return;
     case "share": {

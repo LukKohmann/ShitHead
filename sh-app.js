@@ -1,6 +1,7 @@
 import { GAME_NAME, RULES, ALL_RANKS as RANKS, FUNCTIONS, canPlay as canPlayCfg, fnOf, alwaysPlayable, defaultSettings, rankName, requirementText, rankValue, nameKey, cleanName, validName, PIN_RE } from "./sh-cards.js";
 import { cardFaceSVG } from "./sh-cardart.js";
 import { photoFor, sharedName, setSharedName, takePendingAuth } from "./account.js";
+import { winterOn, startSnow, screenSplat, throwBall, sounds } from "./winter.js";
 
 // ------------------------------------------------------------------ Grundlagen
 const $app = document.getElementById("app");
@@ -152,12 +153,16 @@ const glOK = (() => { try { const c = document.createElement("canvas"); return !
 let view3d = glOK && store.get("sh_view") !== "2d";
 let soundOn = store.get("sh_sound") !== "0";
 let scene3d = null, scene3dLoading = null;
+// Winter-Special (24.–27.12.): leiser Schneefall über dem Tisch
+const WINTER = winterOn();
+if (WINTER) startSnow({ density: 0.3, z: 1 });
 const stage = (() => { const d = document.createElement("div"); d.id = "stage3d"; d.style.display = "none"; document.body.prepend(d); return d; })();
 const in3d = () => view3d && !!S && !!me() && ["swap", "playing", "over"].includes(S.phase);
 function ensureScene() {
   if (scene3d || scene3dLoading) return;
   scene3dLoading = import("./sh-3d.js").then((m) => {
-    scene3d = m.createTable3D(stage, { face: cardFaceSVG, photo: photoFor, onPick: on3dPick, onSwipe: on3dSwipe });
+    scene3d = m.createTable3D(stage, { face: cardFaceSVG, photo: photoFor, onPick: on3dPick, onSwipe: on3dSwipe,
+      onSnowball: (mine) => { if (mine) screenSplat({ sound: soundOn }); else if (soundOn) sounds.splat(); } });
     scene3d.setSound(soundOn);
     window.__sh3d = scene3d; // für Tests
     window.__playable = () => [...view3dState().playable];
@@ -561,6 +566,11 @@ function flyMoves(last, old) {
     });
   } else if (last.kind === "pickup") {
     const target = last.by === pid ? $app.querySelector(".seat.me .hand") : $app.querySelector(`[data-seat="${last.by}"] .area`);
+    if (WINTER && !document.body.classList.contains("is3d")) { // in 3D wirft der Schneemann
+      // Winter: wer aufnehmen muss, kriegt einen Schneeball ab
+      if (last.by === pid) throwBall(innerWidth / 2, innerHeight * 0.45, { sound: soundOn, size: Math.min(innerWidth, innerHeight) * 0.55, text: "PLATSCH!" });
+      else { const r = ($app.querySelector(`[data-seat="${last.by}"]`) ?? target)?.getBoundingClientRect(); if (r) throwBall(r.left + r.width / 2, r.top + r.height / 2, { sound: soundOn, size: 90, from: { x: innerWidth / 2, y: innerHeight + 30 } }); }
+    }
     const from = old["@pile"];
     if (target && from) {
       const ghost = document.createElement("div");

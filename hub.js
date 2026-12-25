@@ -1,5 +1,6 @@
 // Kacki Royal – Startseite: Spiel wählen, anmelden, Tisch eröffnen oder beitreten
 import { GAMES, gameFromCode, newCode, sharedName, setSharedName, setPendingAuth, lookupName, authFieldsHTML, readAuthForm, nameKey, photoFor, fmtDate } from "./account.js";
+import { winterOn, startSnow, throwBall, heartlets, sounds } from "./winter.js";
 
 const $app = document.getElementById("app");
 const $toasts = document.getElementById("toasts");
@@ -179,3 +180,109 @@ if (!oldCode) {
   render();
   if (myName) refreshName(myName);
 }
+
+// ------------------------------------------------------------------ Winter-Special (24.–27. Dezember)
+const HEART = "M50 88 C 20 66, 2 48, 2 28 C 2 12, 14 2, 28 2 C 38 2, 46 8, 50 16 C 54 8, 62 2, 72 2 C 86 2, 98 12, 98 28 C 98 48, 80 66, 50 88 Z";
+const heartSVG = `<svg viewBox="-4 -4 108 100" aria-hidden="true">
+  <defs><clipPath id="hc"><path d="${HEART}"/></clipPath>
+    <radialGradient id="hg" cx=".3" cy=".25" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+  <g clip-path="url(#hc)">
+    <rect x="0" y="0" width="50" height="30.7" fill="#c8102e"/><rect x="0" y="30.7" width="50" height="30.6" fill="#fff"/><rect x="0" y="61.3" width="50" height="31" fill="#c8102e"/>
+    <rect x="50" y="0" width="50" height="30.7" fill="#000"/><rect x="50" y="30.7" width="50" height="30.6" fill="#dd0000"/><rect x="50" y="61.3" width="50" height="31" fill="#ffce00"/>
+    <rect x="49" y="0" width="2" height="92" fill="#f4e7c6" opacity=".9"/>
+    <rect x="0" y="0" width="100" height="92" fill="url(#hg)"/>
+  </g>
+  <path d="${HEART}" fill="none" stroke="#e9b949" stroke-width="3"/>
+</svg>`;
+const flag = (cls, label) => `<div class="flag ${cls}" role="img" aria-label="${label}"><span class="pole"></span><span class="cloth">${Array.from({ length: 12 }, (_, i) => `<i style="--i:${i}"></i>`).join("")}</span></div>`;
+// Draht läuft im Zickzack durch die Fassungen (oben 8 px, unten 22 px)
+const wire = () => { let d = "M0 4"; for (let i = 0; i < 20; i++) { const x = 25 + i * 50, y = i % 2 ? 22 : 8; d += ` Q${x - 25} ${i % 2 ? 26 : 18} ${x} ${y}`; } return d + " Q987 14 1000 4"; };
+const bulbs = (n) => Array.from({ length: n }, (_, i) => `<i style="--i:${i}"></i>`).join("");
+const snowmanSVG = `<svg viewBox="0 0 120 170" aria-hidden="true">
+  <ellipse cx="60" cy="162" rx="44" ry="6" fill="rgba(0,0,0,.25)"/>
+  <g class="sm-body">
+    <path class="sm-armL" d="M38 76 L8 58 M18 64 L10 52 M18 64 L4 66" stroke="#5b3a1e" stroke-width="4" stroke-linecap="round" fill="none"/>
+    <circle cx="60" cy="122" r="38" fill="#fff" stroke="#cfdcec" stroke-width="2"/>
+    <circle cx="60" cy="76" r="27" fill="#fff" stroke="#cfdcec" stroke-width="2"/>
+    <circle cx="60" cy="68" r="3.2" fill="#2a2326"/><circle cx="60" cy="80" r="3.2" fill="#2a2326"/><circle cx="60" cy="112" r="3.6" fill="#2a2326"/><circle cx="60" cy="126" r="3.6" fill="#2a2326"/>
+    <path d="M38 55 Q60 64 82 55 L82 62 Q60 71 38 62 Z" fill="#c8102e"/><path d="M70 60 L78 84 L70 86 L64 62 Z" fill="#a50d26"/>
+    <g class="sm-head"><circle cx="60" cy="36" r="20" fill="#fff" stroke="#cfdcec" stroke-width="2"/>
+      <circle cx="53" cy="32" r="2.6" fill="#2a2326"/><circle cx="67" cy="32" r="2.6" fill="#2a2326"/>
+      <path d="M59 37 L78 41 L59 41 Z" fill="#f08a24"/>
+      <path class="sm-mouth" d="M51 45 Q60 51 69 45" stroke="#2a2326" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-dasharray="1 4.5"/>
+      <g class="sm-hat"><path d="M40 22 Q58 -14 86 6 Q76 6 74 14 Z" fill="#c8102e"/><circle cx="87" cy="6" r="6" fill="#fff"/><rect x="38" y="17" width="44" height="9" rx="4.5" fill="#fff"/></g>
+    </g>
+    <g class="sm-armR"><path d="M82 76 L110 56 M100 63 L106 50 M100 63 L114 66" stroke="#5b3a1e" stroke-width="4" stroke-linecap="round" fill="none"/></g>
+  </g>
+</svg>`;
+const hatSVG = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 44"><path d="M6 34 Q24 -8 52 8 Q44 9 42 18 Z" fill="#c8102e"/><circle cx="53" cy="8" r="6" fill="#fff"/><rect x="2" y="30" width="46" height="11" rx="5.5" fill="#fff"/></svg>`)}`;
+
+function setupWinter() {
+  document.body.classList.add("winter");
+  document.documentElement.style.setProperty("--hat", `url("${hatSVG}")`);
+  const fl = document.createElement("link"); fl.rel = "stylesheet";
+  fl.href = "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,700;1,9..144,900&display=swap";
+  document.head.appendChild(fl);
+  const back = startSnow({ density: 1.2, pile: true, z: -1 });
+  startSnow({ density: 0.18, z: 6 });
+
+  const box = document.createElement("section");
+  box.className = "xmas";
+  box.setAttribute("aria-label", "Weihnachtsgruß");
+  box.innerHTML = `
+    <div class="garland" aria-hidden="true"><svg viewBox="0 0 1000 40" preserveAspectRatio="none"><path d="${wire()}" stroke="#2f4a2a" stroke-width="3" fill="none" vector-effect="non-scaling-stroke"/></svg><div class="bulbs">${bulbs(20)}</div></div>
+    <div class="xm-row">
+      ${flag("at", "Flagge Österreich")}
+      <button class="xm-heart" type="button" aria-label="Herz in den Farben von Österreich und Deutschland">${heartSVG}</button>
+      ${flag("de", "Flagge Deutschland")}
+    </div>
+    <h2 class="xm-title">Frohe Weihnachten!</h2>
+    <p class="xm-sub">Von Österreich bis Deutschland – schöne Feiertage, ihr Lieben.</p>
+    <p class="xm-hint">Tipp aufs Herz, auf den Schneemann – oder wirf einen Schneeball in den Schnee.</p>`;
+  document.body.insertBefore(box, $app);
+
+  const man = document.createElement("div");
+  man.className = "snowman";
+  man.innerHTML = `<div class="sm-say" role="status" aria-live="polite"></div><button type="button" class="sm-btn" aria-label="Schneemann">${snowmanSVG}</button>`;
+  document.body.appendChild(man);
+  const say = man.querySelector(".sm-say");
+  const name = () => (myName || "").trim();
+  const LINES = [
+    () => `Frohe Weihnachten${name() ? `, ${name()}` : ""}! ⛄`,
+    () => "Servus und Moin – Österreich und Deutschland an einem Tisch!",
+    () => "Wer beim Shithead den Stapel aufnehmen muss, kriegt von mir einen Schneeball.",
+    () => "Noch eine Runde? Ich hab Zeit – ich schmelz erst im März.",
+    () => "Pass auf … gleich fliegt was! ❄️",
+    () => "Kekse? Ich nehm die mit Schokolade. Aber nicht weitersagen.",
+  ];
+  let li = 0, sayT;
+  const speak = (t) => { say.textContent = t; say.classList.add("on"); clearTimeout(sayT); sayT = setTimeout(() => say.classList.remove("on"), 3800); };
+  setTimeout(() => speak(LINES[0]()), 1600);
+  const hand = () => { const r = man.querySelector(".sm-armR").getBoundingClientRect(); return { x: r.right - 6, y: r.top + 6 }; };
+  man.querySelector(".sm-btn").addEventListener("click", () => {
+    man.classList.remove("wave"); void man.offsetWidth; man.classList.add("wave");
+    const line = LINES[li++ % LINES.length]();
+    speak(line);
+    sounds.jingle();
+    if (/fliegt/.test(line)) setTimeout(() => { const x = innerWidth * (0.2 + Math.random() * 0.5), y = innerHeight * (0.25 + Math.random() * 0.3); throwBall(x, y, { from: hand(), onHit: () => back.burst(x, y) }); }, 600);
+  });
+
+  let beats = 0;
+  box.querySelector(".xm-heart").addEventListener("click", (e) => {
+    const h = e.currentTarget;
+    h.classList.remove("beat"); void h.offsetWidth; h.classList.add("beat");
+    const r = h.getBoundingClientRect();
+    heartlets(r.left + r.width / 2, r.top + r.height / 2, 14);
+    sounds.chime();
+    if (++beats % 5 === 0) speak("Österreich ❤️ Deutschland – passt einfach zusammen.");
+  });
+
+  // Tipp irgendwo in den Hintergrund: der Schneemann wirft dorthin
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("button, a, input, label, select, textarea, form, .tile, .gcard, .boards, .flag, .xm-title")) return;
+    const x = e.clientX, y = e.clientY;
+    man.classList.remove("throw"); void man.offsetWidth; man.classList.add("throw");
+    throwBall(x, y, { from: hand(), size: 70, onHit: () => back.burst(x, y) });
+  });
+}
+if (winterOn()) setupWinter();

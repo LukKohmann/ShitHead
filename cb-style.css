@@ -345,3 +345,48 @@ input.pin { letter-spacing: .5em; font-weight: 800; font-variant-numeric: tabula
 .board .stab td { border-top-color: #e0d7c3; }
 .board .stab th { color: #5e7471; }
 .nowtag { font-size: 12px; font-weight: 700; color: #8a6414; }
+
+/* ---------- 3D-Ansicht: Filztisch hinten, Bedienelemente darüber ---------- */
+#stage3d { position: fixed; inset: 0; z-index: 0; background: #06201f; }
+#stage3d canvas { display: block; }
+body.is3d #app { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+body.is3d .scrim, body.is3d .conn { pointer-events: auto; }
+.hud3d { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+.hud-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.hud-top > .btn, .hud-r, .hud3d .actions > *, .hud3d .mychip { pointer-events: auto; }
+.hud-r { display: flex; gap: 6px; }
+.btn.icon { padding-left: .6em; padding-right: .6em; }
+.hud3d .btn.mini { background: rgba(6, 32, 31, .72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.hud-status { justify-self: center; display: grid; justify-items: center; gap: 2px; text-align: center; max-width: 560px; padding: 6px 16px 8px; border-radius: 16px; background: rgba(6, 32, 31, .7); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.hud-status .big { font-size: clamp(15px, 2.6vh, 20px); font-weight: 800; font-stretch: 110%; line-height: 1.2; }
+.hud-status.mine { box-shadow: 0 0 0 2px var(--brass), 0 0 24px rgba(227, 176, 75, .35); }
+.hud-status.mine .big { color: var(--brass); }
+.hud-status.cam { box-shadow: 0 0 0 2px var(--red), 0 0 26px rgba(200, 40, 60, .45); }
+.hud-status .sub { font-size: 13px; color: #d6e6e2; line-height: 1.3; }
+.hud-status .bar { height: 5px; width: min(240px, 60vw); background: rgba(8, 48, 47, .9); border-radius: 99px; overflow: hidden; margin-top: 3px; }
+.hud-status .bar i { display: block; height: 100%; background: var(--brass); transform-origin: left; }
+.hud-status .powerhint { font-size: 12px; color: var(--mint); font-weight: 700; }
+.hud-status .ticker { font-size: 12px; color: var(--muted); }
+.hud-status .memo { font-size: clamp(28px, 7vh, 48px); font-weight: 900; font-stretch: 125%; line-height: 1; color: var(--brass); font-variant-numeric: tabular-nums; }
+.hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.hud3d .actions { position: static; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; }
+.hud3d .actions:empty { display: none; }
+.hud3d .snapbtn { margin: 0 !important; width: clamp(76px, 16vh, 110px); height: clamp(76px, 16vh, 110px); }
+.hud-hint { font-size: 13px; padding: 4px 12px; border-radius: 99px; background: rgba(6, 32, 31, .72); color: #d6e6e2; }
+.hud-hint b { color: var(--brass); }
+.mychip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: rgba(6, 32, 31, .72); font-size: 14px; }
+.mychip .av { width: 26px; height: 26px; font-size: 13px; }
+.mychip b { color: var(--brass); }
+body.is3d .rotate { display: none !important; }
+@media (max-width: 600px) {
+  .hud-top { grid-template-columns: auto auto; }
+  .hud-status { grid-column: 1 / -1; grid-row: 2; }
+  .hud-r { justify-self: end; }
+}
+@media (max-height: 500px) {
+  .hud-status .ticker, .hud-status .powerhint { display: none; }
+  .hud-hint { font-size: 12px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .hud3d .actions { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); flex-direction: column; align-items: flex-end; }
+}

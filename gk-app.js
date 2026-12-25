@@ -1,6 +1,7 @@
 import { GAME_NAME, RULES, SUITS, SUIT_NAME, SPECIALS, SPECIAL_TOGGLES, defaultSettings, maxRounds, legalIds, leadSuit, needsChoice, roundPoints, cardName } from "./gk-cards.js";
 import { cardHTML, backHTML, suitIcon } from "./gk-cardart.js";
 import { photoFor, sharedName, setSharedName, takePendingAuth, lookupName, authFieldsHTML, readAuthForm, statsPanelHTML, boardsHTML, nameKey } from "./account.js";
+import { winterOn, startSnow, screenSplat, throwBall, sounds } from "./winter.js";
 
 // ------------------------------------------------------------------ Grundlagen
 const $app = document.getElementById("app");
@@ -120,6 +121,69 @@ function sortedHand() {
 }
 const legalNow = () => (S.phase === "play" && myTurn() && !S.pause ? legalIds(S.hand, S.trick) : new Set());
 
+// ------------------------------------------------------------------ 3D-Ansicht (Ich-Perspektive)
+const glOK = (() => { try { const c = document.createElement("canvas"); return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl"))); } catch { return false; } })();
+let view3d = glOK && store.get("gk_view") !== "2d";
+let soundOn = store.get("kr_sound") !== "0";
+let scene3d = null, scene3dLoading = null;
+// Winter-Special (24.–27.12.): leiser Schneefall über dem Tisch
+const WINTER = winterOn();
+if (WINTER) startSnow({ density: 0.3, z: 1 });
+const stage = (() => { const d = document.createElement("div"); d.id = "stage3d"; d.style.display = "none"; document.body.prepend(d); return d; })();
+const in3d = () => view3d && !!S && !!me() && S.phase !== "lobby";
+function ensureScene() {
+  if (scene3d || scene3dLoading) return;
+  scene3dLoading = import("./gk-3d.js").then((m) => {
+    scene3d = m.createTable3D(stage, { photo: photoFor, color: colorOf, onPick: on3dPick, onSwipe: on3dSwipe });
+    scene3d.setSound(soundOn);
+    window.__gk3d = scene3d; // für Tests
+    window.__gkHint = () => [...view3dState().hint];
+    scene3dLoading = null;
+    render();
+  }).catch((e) => { console.error(e); view3d = false; scene3dLoading = null; toast("3D geht auf diesem Gerät nicht – zeige 2D.", "error"); render(); });
+}
+function view3dState() {
+  const juggling = S.phase === "juggle" && S.juggle?.mine == null;
+  const playing = S.phase === "play" && myTurn() && !S.pause && !ui.choice;
+  const hint = juggling ? new Set(S.hand.map((c) => c.id)) : playing ? legalNow() : new Set();
+  const hand = S.hand.some((c) => c.hidden) ? S.hand : sortedHand();
+  return { pid, hand, sel: ui.sel, choice: ui.choice?.id ?? null, juggleSel: ui.juggleSel ?? null, hint, dimOthers: playing };
+}
+function on3dPick(pick) {
+  if (!S || pick.kind !== "hand") return;
+  onCard(pick.id);
+}
+function on3dSwipe(pick) {
+  if (S?.phase === "juggle") { onCard(pick.id); return; }
+  if (S?.phase !== "play" || !myTurn() || S.pause) { if (S?.phase === "play" && !myTurn()) toast("Du bist noch nicht dran."); render(); return; }
+  if (!legalNow().has(pick.id)) { toast(`Du musst ${SUIT_NAME[leadSuit(S.trick)]} bedienen.`, "error"); render(); return; }
+  tryPlay(pick.id);
+  render();
+}
+function hud3dView() {
+  const m = me();
+  const what = S.phase === "trump" ? "wird bestimmt" : S.trump ? SUIT_NAME[S.trump] : "keiner";
+  const mine = m.bid == null ? "noch keine Ansage" : S.phase === "bid" ? `du sagst ${m.bid}` : `${m.tricks}/${m.bid} Stiche`;
+  const hit = m.bid != null && S.phase !== "bid" && m.tricks === m.bid;
+  return `<div class="hud3d">
+    <div class="hud-top">
+      <button class="btn mini" data-act="menu">☰ ${esc(S.code)}</button>
+      <div class="hud-status ${myTurn() ? "mine" : ""}">
+        <div class="big">${statusText()}</div>
+        <div class="sub">Runde ${S.round} von ${S.maxRounds} · Trumpf: ${what}</div>
+      </div>
+      <div class="hud-r">
+        <button class="btn mini icon" data-act="sound" aria-label="${soundOn ? "Ton aus" : "Ton an"}">${soundOn ? "🔊" : "🔇"}</button>
+        <button class="btn mini icon" data-act="block" aria-label="Spielblock">📜</button>
+      </div>
+    </div>
+    <div class="hud-bottom">
+      ${promptHTML()}
+      <div class="mychip ${hit ? "hit" : ""}">${avatar(pid, m.name)}<span>${mine}</span><b>${m.score} P</b>${S.dealer === pid ? `<span class="tagd">Geber</span>` : ""}</div>
+    </div>
+  </div>`;
+}
+
 // ------------------------------------------------------------------ Rendern
 // Neu zeichnen, ohne dass ein Eingabefeld den Fokus verliert (sonst geht am Handy die Tastatur wieder zu)
 function render() {
@@ -144,12 +208,21 @@ function renderInner() {
   if (!room) { location.replace("/?spiel=glaskugel"); return; }
   else if (!S) $app.innerHTML = `<div class="screen"><div class="home"><div class="brand"><div class="ball"></div><h1 class="mark">Glaskugel</h1><p class="tag">${everConnected ? "Lade Tisch …" : "Verbinde …"}</p></div></div></div>`;
   else if (S.phase === "lobby") $app.innerHTML = lobbyView();
+  else if (in3d()) $app.innerHTML = hud3dView();
   else $app.innerHTML = tableView();
+  const use3d = !!S && in3d();
+  document.body.classList.toggle("is3d", use3d);
+  if (use3d) { ensureScene(); scene3d?.show(true); } else scene3d?.show(false);
+  if (use3d && scene3d) {
+    const hb = $app.querySelector(".hud-bottom");
+    scene3d.setInsets(hb ? hb.getBoundingClientRect().height + 8 : 80);
+    scene3d.update(S, view3dState()); // vor den Blättern: die Szene startet hier ggf. die Siegerfeier
+  }
   $app.insertAdjacentHTML("beforeend", sheetView());
   if (room && S && !wsOpen) $app.insertAdjacentHTML("beforeend", `<div class="conn">Verbindung weg – verbinde neu …</div>`);
   const sh2 = document.querySelector(".sheet");
   if (sh2) { sh2.scrollTop = st; if (hadSheet) sh2.style.animation = "none"; }
-  fitHand();
+  if (!use3d) fitHand();
 }
 
 
@@ -362,6 +435,7 @@ function sheetView() {
   const inner = t === "round" ? roundSheet() : t === "over" ? overSheet() : t === "block" ? blockSheet() : t === "menu" ? menuSheet()
     : t === "rules" ? rulesSheet() : t === "settings" ? settingsSheet() : t === "boards" ? boardsSheet() : t === "login" ? loginSheet() : "";
   const closable = t !== "round" && t !== "over";
+  if (!inner) return "";
   return `<div class="scrim" ${closable ? `data-act="close"` : ""}><div class="sheet ${t}" role="dialog" aria-modal="true">${inner}</div></div>`;
 }
 
@@ -383,7 +457,9 @@ function roundSheet() {
     <button class="linkish" data-act="block">Ganzer Spielblock</button>`;
 }
 
+let overT = null;
 function overSheet() {
+  if (scene3d && in3d() && scene3d.celebrating) { clearTimeout(overT); overT = setTimeout(render, 500); return ""; }
   const ranked = [...S.players].sort((a, b) => b.score - a.score);
   const best = ranked[0]?.score;
   let place = 0, last = null;
@@ -433,6 +509,7 @@ function menuSheet() {
     <button class="btn ghost block" data-act="block">Spielblock</button>
     ${me() ? `<button class="btn ghost block" data-act="boards">Bestenliste</button>` : ""}
     <button class="btn ghost block" data-act="rules">Regeln</button>
+    ${glOK && me() ? `<button class="btn ghost block" data-act="view3d">${view3d ? "Zur 2D-Ansicht wechseln" : "Zur 3D-Ansicht wechseln (Ich-Perspektive)"}</button>` : ""}
     <button class="btn ghost block" data-act="share">Einladungslink teilen</button>
     ${kick}
     ${isHost() && S.phase !== "lobby" ? `<button class="btn ghost block" data-act="lobbyconfirm">Spiel abbrechen (zur Lobby)</button>` : ""}
@@ -584,6 +661,8 @@ $app.addEventListener("click", async (e) => {
     case "lobbyconfirm": if (confirm("Spiel wirklich abbrechen? Der Punktestand geht verloren.")) { send("lobby"); ui.sheet = null; } else return; break;
     case "menu": ui.sheet = { type: "menu" }; break;
     case "block": ui.sheet = { type: "block" }; break;
+    case "view3d": view3d = !view3d; store.set("gk_view", view3d ? "3d" : "2d"); ui.sheet = null; break;
+    case "sound": soundOn = !soundOn; store.set("kr_sound", soundOn ? "1" : "0"); scene3d?.setSound(soundOn); break;
     case "trump": send("trump", { suit: el.dataset.suit }); return;
     case "wolf": send("wolf", { use: true, suit: el.dataset.suit || null }); return;
     case "wolfno": send("wolf", { use: false }); return;

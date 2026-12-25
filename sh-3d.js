@@ -1,5 +1,8 @@
 // Shithead in 3D – Ich-Perspektive am eigenen Platz. Nur Darstellung & Eingabe; die Regeln bleiben auf dem Server.
 import * as THREE from "./three.module.min.js";
+import { winterOn } from "./winter.js";
+import { addSantaHat, createSnowman } from "./xmas-3d.js";
+const WINTER = winterOn();          // 24.–27.12.: Mützen, Schneemann, Schneebälle
 
 const W = 0.82, H = 1.15;          // Kartengröße auf dem Tisch
 const R = 5.0;                     // Tischradius
@@ -220,6 +223,8 @@ export function createTable3D(host, api) {
     }
   }
   let shake = 0;
+  // Winter: Schneemann links vorne am Tisch, schaut zu mir
+  const snowman = WINTER ? createSnowman(scene, { pos: new THREE.Vector3(-3.55, 0, 1.75), face: new THREE.Vector3(0, 0, R + 4), scale: 0.78 }) : null;
 
   // ---------------------------------------------------------------- Geräusche (im Browser erzeugt)
   const sound = { ctx: null, on: true, noise: null };
@@ -311,10 +316,11 @@ export function createTable3D(host, api) {
     backside.rotation.y = PI; backside.position.z = -0.01;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.06, 10, 48), new THREE.MeshStandardMaterial({ color: "#f2c14e", emissive: "#f2c14e", emissiveIntensity: 0, roughness: 0.4, metalness: 0.4 }));
     head.add(face, backside, ring);
+    if (WINTER) addSantaHat(head);
     head.position.y = 1.9;
     group.add(body, head);
     scene.add(group);
-    a = { group, head, ring, face, name: p.name, color, label: null, labelKey: "" };
+    a = { group, head, ring, face, name: p.name, color, label: null, labelKey: "", hitT: -9 };
     avatars.set(p.id, a);
     return a;
   }
@@ -623,7 +629,19 @@ export function createTable3D(host, api) {
     // Ereignisse
     if (!instant && !fresh) {
       if (burned) { burst(PILE.clone().setY(0.3), { n: 140, speed: 1.4, up: 3.5, life: 1.3, size: 0.2, gravity: 0.5 }); sfx.burn(); shake = 0.15; }
-      if (ev?.kind === "pickup") { sfx.womp(); if (ev.by === v.pid) shake = 0.25; }
+      if (ev?.kind === "pickup") {
+        sfx.womp(); if (ev.by === v.pid) shake = 0.25;
+        // Winter: wer aufnehmen muss, kriegt einen Schneeball ab
+        if (snowman) {
+          const mine = ev.by === v.pid;
+          const av = avatars.get(ev.by);
+          const target = mine ? () => camera.localToWorld(new THREE.Vector3(0, -0.2, -1.2)) : av ? () => av.head.getWorldPosition(new THREE.Vector3()) : null;
+          if (target) snowman.throwAt(target, (at) => {
+            burst(at, { n: 70, colors: ["#ffffff", "#e8f1ff", "#cfe0f5"], speed: 2.2, up: 1.6, life: 0.9, size: 0.12, gravity: -5 });
+            if (mine) { shake = 0.35; api.onSnowball?.(true); } else { av.hitT = clock; api.onSnowball?.(false); }
+          });
+        }
+      }
     }
 
     // Finale: Toilette
@@ -708,6 +726,7 @@ export function createTable3D(host, api) {
     const face = new THREE.Mesh(new THREE.CircleGeometry(0.66, 48), new THREE.MeshBasicMaterial({ map: av ? av.face.material.map : headTexture(loser.name, color), side: THREE.DoubleSide }));
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.06, 10, 48), new THREE.MeshStandardMaterial({ color: "#f2c14e", roughness: 0.4, metalness: 0.4 }));
     head.add(face, ring);
+    if (WINTER) addSantaHat(head);
     const start = isMe ? camera.position.clone().add(new THREE.Vector3(0, -1.6, -2.2)) : av.head.getWorldPosition(new THREE.Vector3());
     head.position.copy(start);
     scene.add(head);
@@ -809,7 +828,10 @@ export function createTable3D(host, api) {
       a.head.lookAt(camera.position);
       a.ring.material.emissiveIntensity = a.turn ? 0.6 + Math.sin(clock * 5) * 0.4 : 0;
       a.head.position.y = 1.9 + (a.turn ? Math.sin(clock * 4) * 0.05 : 0);
+      const ht = clock - (a.hitT ?? -9);
+      if (ht < 1) a.head.rotateZ(Math.sin(ht * 26) * 0.45 * (1 - ht));
     }
+    snowman?.step(dt);
     if (pileRing.material.opacity > 0) pileRing.material.opacity = 0.55 + Math.sin(clock * 5) * 0.25;
     camBase.copy(camera.position);
     if (shake > 0) { camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0)); shake = Math.max(0, shake - dt * 0.6); }

@@ -130,3 +130,67 @@ input.pin { letter-spacing: .5em; font-weight: 800; font-variant-numeric: tabula
   .tblurb { font-size: 13.5px; }
   .tile.on::after { top: 10px; right: 10px; width: 24px; height: 24px; font-size: 13px; }
 }
+
+/* ---------- Winter-Special (24.–27. Dezember) ---------- */
+body.winter { background-image:
+    radial-gradient(ellipse 70% 45% at 50% 0%, rgba(255, 236, 190, .16), transparent 70%),
+    radial-gradient(ellipse 120% 90% at 50% 40%, var(--velvet-2) 0%, var(--velvet) 60%, #12040a 100%); }
+body.winter .crest .crown { display: none; }
+body.winter .crest::before { content: ""; position: absolute; top: -18px; left: 50%; width: 64px; height: 47px; transform: translateX(-46%) rotate(-10deg); background: var(--hat) no-repeat center / contain; z-index: 1; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .4)); animation: tiltHat 5s ease-in-out infinite; }
+@keyframes tiltHat { 50% { transform: translateX(-46%) rotate(4deg) translateY(-3px); } }
+
+.xmas { position: relative; max-width: 1040px; margin: 0 auto; padding: 38px 16px 0; display: grid; justify-items: center; text-align: center; }
+.garland { position: absolute; top: 0; left: 0; right: 0; height: 44px; pointer-events: none; }
+.garland svg { position: absolute; inset: 0; width: 100%; height: 40px; }
+.garland .bulbs { position: absolute; inset: 0; }
+.garland .bulbs i { --c: #ff5a5f; position: absolute; left: calc(2.5% + var(--i) * 5%); width: 11px; height: 17px; border-radius: 50% 50% 46% 46%; background: var(--c);
+  box-shadow: 0 0 10px 2px var(--c); transform: translateX(-50%); animation: twinkle 1.6s ease-in-out infinite; animation-delay: calc(var(--i) * -0.37s); }
+.garland .bulbs i::before { content: ""; position: absolute; top: -5px; left: 3px; width: 5px; height: 6px; border-radius: 2px; background: #3b4a33; }
+.garland .bulbs i:nth-child(4n+1) { --c: #ffd25a; } .garland .bulbs i:nth-child(4n+2) { --c: #67d38a; } .garland .bulbs i:nth-child(4n+3) { --c: #6ab8ff; }
+.garland .bulbs i { top: calc(8px + var(--dy, 0px)); }
+.garland .bulbs i:nth-child(even) { --dy: 14px; }
+@keyframes twinkle { 50% { opacity: .35; box-shadow: 0 0 3px 0 var(--c); } }
+
+.xm-row { display: flex; align-items: center; justify-content: center; gap: clamp(10px, 4vw, 40px); }
+.xm-heart { border: 0; background: none; padding: 0; width: clamp(120px, 26vw, 176px); aspect-ratio: 108 / 100; filter: drop-shadow(0 12px 22px rgba(0, 0, 0, .45)); animation: pulse 2.4s ease-in-out infinite; }
+.xm-heart svg { display: block; width: 100%; height: 100%; }
+.xm-heart.beat { animation: beat .6s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes pulse { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.06); } 24% { transform: scale(1); } 36% { transform: scale(1.04); } }
+@keyframes beat { 0% { transform: scale(1); } 30% { transform: scale(1.22) rotate(-4deg); } 60% { transform: scale(.94); } 100% { transform: scale(1); } }
+
+.flag { position: relative; display: flex; align-items: flex-start; height: clamp(64px, 13vw, 96px); }
+.flag .pole { width: 5px; height: 130%; border-radius: 3px; background: linear-gradient(90deg, #8b6a3a, #e9c98a, #8b6a3a); }
+.flag .cloth { display: flex; width: clamp(80px, 17vw, 130px); height: clamp(52px, 11vw, 84px); margin-top: 3px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .35)); }
+.flag .cloth i { flex: 1; height: 100%; animation: wave 2.2s ease-in-out infinite; animation-delay: calc(var(--i) * -0.14s); }
+.flag.at .cloth i { background: linear-gradient(#c8102e 0 33.4%, #fff 33.4% 66.6%, #c8102e 66.6%); }
+.flag.de .cloth i { background: linear-gradient(#000 0 33.4%, #dd0000 33.4% 66.6%, #ffce00 66.6%); }
+.flag .cloth i:nth-child(odd) { filter: brightness(.93); }
+.flag.de { flex-direction: row-reverse; }
+.flag.de .cloth i { animation-delay: calc((11 - var(--i)) * -0.14s); }
+@keyframes wave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
+
+.xm-title { margin: 14px 0 0; font-family: "Fraunces", Georgia, serif; font-style: italic; font-weight: 900; font-size: clamp(40px, 9vw, 78px); line-height: 1; letter-spacing: -.01em;
+  background: linear-gradient(100deg, #fff3c9 0%, var(--gold) 35%, #fff7de 50%, var(--gold) 65%, var(--gold-deep) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .35)); animation: shimmer 6s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.xm-sub { margin: 10px 0 0; font-size: clamp(16px, 2.3vw, 20px); color: #f4e3e5; max-width: 40ch; }
+.xm-hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+
+.snowman { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: max(6px, env(safe-area-inset-bottom)); z-index: 7; display: grid; justify-items: end; pointer-events: none; }
+.sm-btn { pointer-events: auto; border: 0; background: none; padding: 0; width: clamp(74px, 13vw, 112px); }
+.sm-btn svg { display: block; width: 100%; overflow: visible; }
+.sm-body { transform-origin: 60px 160px; animation: sway 4s ease-in-out infinite; }
+@keyframes sway { 50% { transform: rotate(2.5deg); } }
+.sm-armR { transform-origin: 82px 76px; }
+.sm-hat { transform-origin: 60px 22px; }
+.snowman.wave .sm-armR { animation: waveArm .9s ease-in-out 2; }
+.snowman.wave .sm-hat { animation: hop .6s cubic-bezier(.3, 1.6, .5, 1); }
+.snowman.throw .sm-armR { animation: throwArm .45s ease-out; }
+@keyframes waveArm { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-28deg); } 75% { transform: rotate(14deg); } }
+@keyframes throwArm { 0% { transform: rotate(0); } 35% { transform: rotate(40deg); } 70% { transform: rotate(-55deg); } 100% { transform: rotate(0); } }
+@keyframes hop { 40% { transform: translateY(-14px) rotate(-12deg); } }
+.sm-say { max-width: min(260px, 70vw); margin-bottom: 6px; padding: 9px 13px; border-radius: 16px 16px 4px 16px; background: var(--cream); color: var(--ink); font-weight: 700; font-size: 14px; line-height: 1.35; text-align: left;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .35); opacity: 0; transform: translateY(8px) scale(.96); transform-origin: bottom right; transition: opacity .25s, transform .25s; }
+.sm-say.on { opacity: 1; transform: none; }
+body.winter .page { padding-bottom: max(120px, env(safe-area-inset-bottom)); }
+@media (max-width: 600px) { .xmas { padding-top: 34px; } .xm-hint { max-width: 30ch; } }
