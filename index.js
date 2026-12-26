@@ -3,6 +3,7 @@ import * as SH from "./sh-game.js";
 import * as GK from "./gk-game.js";
 import * as CB from "./cb-game.js";
 import { cleanName, nameKey, validName, groupKey, PIN_RE, GAMES, gameFromCode } from "./account.js";
+import { CHAT_BY_ID } from "./chat.js";
 
 const ROOM_RE = /^[A-Z0-9]{4,8}$/;
 const CLEANUP_MS = 24 * 60 * 60 * 1000; // leere Räume nach 24 h löschen
@@ -438,6 +439,16 @@ class TableBase extends DurableObject {
         if (!pid) throw new this.G.GameError("Bitte erst beitreten.");
         if (msg.type === "join") await this.join(ws, pid, msg.name, msg.pin);
         else if (msg.type === "ping") { this.send(ws, { type: "pong", now: Date.now() }); return; }
+        else if (msg.type === "chat") {
+          // Schnellchat: nur feste Einträge, nur wer am Tisch sitzt, höchstens alle 1,2 s. Wird nicht gespeichert.
+          const id = String(msg.id ?? "");
+          const t = Date.now();
+          this.chatT ??= new Map();
+          if (!CHAT_BY_ID.has(id) || !this.state.players.some((p) => p.id === pid) || t - (this.chatT.get(pid) ?? 0) < 1200) return;
+          this.chatT.set(pid, t);
+          for (const o of this.ctx.getWebSockets()) if (o.deserializeAttachment()?.pid) this.send(o, { type: "chat", pid, id });
+          return;
+        }
         else if (msg.type === "boards") {
           const p = this.state.players.find((x) => x.id === pid);
           const groups = !p ? [] : this.game === "shithead" ? await this.reg.groupsFor(p.name) : await this.reg.statsFor(this.game, p.name);

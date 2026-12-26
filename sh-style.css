@@ -372,3 +372,91 @@ body.is3d .scrim, body.is3d .conn { pointer-events: auto; }
   .hud-status { grid-column: 1 / -1; grid-row: 2; }
   .hud-r { justify-self: end; }
 }
+
+/* ---------- Namensschilder über den 3D-Figuren ---------- */
+.plates3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.plate3d { position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 3px; will-change: transform; transition: opacity .2s; }
+.plate3d .pl { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: rgba(29, 18, 32, .82);
+  border: 2px solid rgba(251, 247, 239, .16); box-shadow: 0 6px 16px rgba(0, 0, 0, .4); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); white-space: nowrap; }
+.plate3d .num { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--c); color: var(--ink); font-weight: 900; font-size: 14px; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .25); }
+.plate3d .tx { display: grid; line-height: 1.05; }
+.plate3d .tx b { font-size: 15px; font-weight: 900; }
+.plate3d .tx small { font-size: 11px; color: var(--muted); font-weight: 700; }
+.plate3d .kk { font-size: 13px; font-weight: 800; }
+.plate3d .pl.turn { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(242, 193, 78, .35), 0 0 22px rgba(242, 193, 78, .45); }
+.plate3d .pl.bad { background: rgba(139, 90, 43, .92); }
+.plate3d .pl.gone { opacity: .55; }
+.ptag { font-size: 11px; font-weight: 900; padding: 2px 9px; border-radius: 999px; letter-spacing: .02em; box-shadow: 0 3px 8px rgba(0, 0, 0, .35); }
+.ptag.turn { background: var(--gold); color: var(--ink); animation: ptagPulse 1.1s ease-in-out infinite; }
+.ptag.next { background: var(--mint); color: var(--ink); }
+.ptag.off { background: rgba(251, 247, 239, .25); }
+@keyframes ptagPulse { 50% { transform: scale(1.08); } }
+
+/* ---------- Spielrichtung ---------- */
+.dirspin { display: inline-block; }
+.dirspin.cw { animation: spinCw 3.5s linear infinite; }
+.dirspin.ccw { animation: spinCcw 3.5s linear infinite; }
+@keyframes spinCw { to { transform: rotate(360deg); } }
+@keyframes spinCcw { to { transform: rotate(-360deg); } }
+.dirind { display: grid; justify-items: center; gap: 2px; }
+.dirind .dirspin { font-size: clamp(26px, 6vh, 40px); line-height: 1; text-shadow: 0 0 14px rgba(242, 193, 78, .5); }
+.dirind small { font-size: 10px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.nextline { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; white-space: nowrap; }
+.status .nextline { display: flex; justify-content: center; margin: 2px 0 0; }
+.nextline b { color: var(--mint); }
+.nextline .dirspin { color: var(--gold); font-size: 15px; }
+.tag.next { background: var(--mint); color: var(--ink); }
+.seat.next .av { box-shadow: 0 0 0 3px var(--felt), 0 0 0 5px var(--mint); }
+
+/* ---------- Schnellchat ---------- */
+.chatbtn.on { background: var(--gold); color: var(--ink); }
+.hud-r { position: relative; }
+.chatpanel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: min(320px, calc(100vw - 24px)); padding: 10px; border-radius: 18px;
+  background: rgba(29, 18, 32, .95); border: 1px solid rgba(251, 247, 239, .14); box-shadow: 0 18px 40px rgba(0, 0, 0, .5); display: grid; gap: 8px; pointer-events: auto;
+  animation: chatIn .18s ease-out; max-height: 70dvh; overflow: auto; }
+@keyframes chatIn { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+.chatpanel .emos { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.chatpanel .emos button { border: 0; background: rgba(251, 247, 239, .07); border-radius: 12px; font-size: 26px; line-height: 1; padding: 7px 0; transition: transform .1s; }
+.chatpanel .emos button:active { transform: scale(.88); }
+.chatpanel .lines { display: flex; flex-wrap: wrap; gap: 5px; }
+.chatpanel .lines button { border: 0; background: var(--cream); color: var(--ink); border-radius: 999px; padding: 6px 11px; font-size: 13px; font-weight: 700; }
+.chatpanel .lines button:active { background: var(--gold); }
+@media (hover: hover) { .chatpanel button:hover { filter: brightness(1.12); } }
+
+/* 3D im Querformat: Status unten links, damit oben die Figuren frei sind */
+@media (min-aspect-ratio: 23/20) {
+  .hud3d .hud-status { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); max-width: min(330px, 29vw);
+    text-align: left; justify-self: auto; pointer-events: none; }
+  .hud3d .hud-status .sub .nextline { display: flex; margin: 3px 0 0; }
+}
+@media (min-aspect-ratio: 23/20) and (max-height: 500px) {
+  .hud3d .hud-status { max-width: min(250px, 30vw); padding: 5px 10px; }
+  .hud3d .hud-status .big { font-size: 15px; }
+  .hud3d .hud-status .special, .hud3d .hud-status .ticker { display: none; }
+}
+@media (min-aspect-ratio: 23/20) { .hud3d .hud-top > .hud-r { grid-column: 3; justify-self: end; } }
+
+/* ---------- 3D im Stil von TrickTrack: Namensschilder und Holz-Bedienelemente ---------- */
+.pc3d { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 999px; white-space: nowrap;
+  background: rgba(40, 25, 14, .88); border: 1px solid rgba(185, 138, 74, .5); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  font-family: "Exo 2", "Segoe UI", system-ui, sans-serif; color: #fff6e2; transition: box-shadow .25s, border-color .25s, opacity .2s; will-change: transform; opacity: 0; }
+.pc3d .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); display: grid; place-items: center; font: 800 10.5px/1 "Exo 2", system-ui, sans-serif; color: #0a0c1c; }
+.pc3d .nm { font-weight: 700; font-size: 13px; line-height: 1.05; }
+.pc3d .nm small { display: block; font-weight: 600; font-size: 9.5px; color: #d9c39d; letter-spacing: .06em; text-transform: uppercase; }
+.pc3d .kk { font-size: 12px; font-weight: 800; }
+.pc3d.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 22px -2px var(--c); animation: pcon 1.3s ease-in-out infinite; }
+.pc3d.on::after, .pc3d.nx::after { position: absolute; right: 8px; top: -9px; font: 800 8.5px/1.25 "Exo 2", system-ui, sans-serif; letter-spacing: .1em; border-radius: 4px; padding: 1px 5px; box-shadow: 0 1px 5px rgba(0, 0, 0, .55); }
+.pc3d.on::after { content: "AM ZUG"; background: var(--c); color: #06080f; }
+.pc3d.nx::after { content: attr(data-next); background: #7fd1c7; color: #06080f; }
+.pc3d.bad { background: rgba(110, 66, 28, .95); border-color: #f2c14e; }
+.pc3d.gone { filter: grayscale(.8); }
+.pc3d.off .dot { box-shadow: none; filter: grayscale(.6); }
+@keyframes pcon { 50% { box-shadow: 0 0 0 1px var(--c), 0 0 30px 2px var(--c); } }
+@media (max-width: 520px) { .pc3d { padding: 3px 8px 3px 4px; gap: 4px; } .pc3d .nm { font-size: 11.5px; max-width: 86px; overflow: hidden; text-overflow: ellipsis; } .pc3d .dot { width: 15px; height: 15px; font-size: 9.5px; } }
+body.is3d { font-family: "Exo 2", var(--font); }
+body.is3d .hud3d .btn.mini, body.is3d .hud-r .btn { background: linear-gradient(180deg, #5b3a1e, #3a2311); border: 1px solid #b98a4a; color: #fff6e2; box-shadow: 0 0 14px -6px #e3b565; }
+body.is3d .chatbtn.on { background: linear-gradient(180deg, #f3d08a, #c8923c); color: #2a1706; }
+body.is3d .hud-status { background: rgba(40, 25, 14, .86); border: 1px solid rgba(185, 138, 74, .5); }
+body.is3d .hud-status.mine { border-color: #e3b565; box-shadow: 0 0 0 1px #e3b565, 0 0 24px -4px #e3b565; }
+body.is3d .hud-bottom .btn.gold { background: linear-gradient(180deg, #f3d08a, #c8923c); border-color: #ffe2a6; color: #2a1706; }
+body.is3d .chatpanel { background: rgba(40, 25, 14, .96); border-color: rgba(185, 138, 74, .5); }

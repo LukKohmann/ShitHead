@@ -2,6 +2,7 @@ import { GAME_NAME, RULES, ALL_RANKS as RANKS, FUNCTIONS, canPlay as canPlayCfg,
 import { cardFaceSVG } from "./sh-cardart.js";
 import { photoFor, sharedName, setSharedName, takePendingAuth } from "./account.js";
 import { winterOn, startSnow, screenSplat, throwBall, sounds } from "./winter.js";
+import { gagFor, playGag, chatBubble, chatPanelHTML, directionFlash } from "./fun.js";
 
 // ------------------------------------------------------------------ Grundlagen
 const $app = document.getElementById("app");
@@ -57,6 +58,7 @@ function connect() {
     }
     else if (m.type === "replaced") { toast(m.msg, "error"); goHome(); }
     else if (m.type === "boards") { ui.sheet = { type: "boards", groups: m.groups }; render(); }
+    else if (m.type === "chat") showChat(m.pid, m.id);
   };
   ws.onclose = () => { wsOpen = false; if (!room) return; render(); setTimeout(connect, Math.min(8000, 800 * 2 ** retry++)); };
 }
@@ -80,6 +82,7 @@ function onState(st) {
   for (const id of [...ui.sel]) if (!ids.has(id)) ui.sel.delete(id);
   if (st.phase !== "swap") ui.swapPick = null;
   if (prev && st.current === pid && prev.current !== pid) navigator.vibrate?.(60);
+  if (prev?.phase === "playing" && st.phase === "playing" && (prev.dir ?? 1) !== (st.dir ?? 1)) setTimeout(() => directionFlash(st.dir, soundOn), 350);
   render();
 }
 
@@ -87,6 +90,14 @@ function onState(st) {
 const me = () => S?.players.find((p) => p.id === pid);
 const pname = (id) => (id === pid ? "Du" : S?.players.find((p) => p.id === id)?.name ?? "?");
 const isHost = () => S?.hostId === pid;
+// Wer ist nach dem aktuellen Spieler dran? (wie auf dem Server: Richtung, Fertige überspringen)
+function nextAfter(id) {
+  if (!S || !id) return null;
+  const n = S.players.length, i = S.players.findIndex((p) => p.id === id), dir = S.dir === -1 ? -1 : 1;
+  for (let k = 1; k <= n; k++) { const p = S.players[(((i + k * dir) % n) + n) % n]; if (!p.out && !p.gone) return p.id; }
+  return id;
+}
+const dirArrow = () => (S?.dir === -1 ? "↺" : "↻");
 const myTurn = () => S?.phase === "playing" && S.current === pid;
 const colorOf = (id) => COLORS[Math.max(0, S.players.findIndex((p) => p.id === id)) % COLORS.length];
 const byRank = (a, b) => rankValue(a.r) - rankValue(b.r) || a.s.localeCompare(b.s);
@@ -160,12 +171,14 @@ const stage = (() => { const d = document.createElement("div"); d.id = "stage3d"
 const in3d = () => view3d && !!S && !!me() && ["swap", "playing", "over"].includes(S.phase);
 function ensureScene() {
   if (scene3d || scene3dLoading) return;
-  scene3dLoading = import("./sh-3d.js").then((m) => {
+  const fonts = Promise.race([Promise.all(["800 40px Cinzel", "700 13px 'Exo 2'"].map((f) => document.fonts?.load(f))).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+  scene3dLoading = fonts.then(() => import("./sh-3d.js")).then((m) => {
     scene3d = m.createTable3D(stage, { face: cardFaceSVG, photo: photoFor, onPick: on3dPick, onSwipe: on3dSwipe,
-      onSnowball: (mine) => { if (mine) screenSplat({ sound: soundOn }); else if (soundOn) sounds.splat(); } });
+      onPickup: (ev) => pickupGag(ev) });
     scene3d.setSound(soundOn);
     window.__sh3d = scene3d; // für Tests
     window.__playable = () => [...view3dState().playable];
+    window.__shS = () => S; window.__shV = () => view3dState();
     scene3dLoading = null;
     render();
   }).catch((e) => { console.error(e); view3d = false; scene3dLoading = null; toast("3D geht auf diesem Gerät nicht – zeige 2D.", "error"); render(); });
@@ -208,6 +221,60 @@ function on3dSwipe(pick) {
   playSelected();
 }
 
+// ------------------------------------------------------------------ Lustiges: Aufnehm-Gags & Schnellchat
+function anchor2d(id) {
+  const el = $app.querySelector(`[data-seat="${id}"] .who`) ?? $app.querySelector(`[data-seat="${id}"]`);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top };
+}
+function pickupGag(ev) {
+  const kind = gagFor(ev.n, WINTER);
+  const mine = ev.by === pid;
+  setTimeout(() => {
+    if (kind === "snow") {
+      if (in3d() && scene3d?.throwSnow(ev.by, (meHit) => { if (meHit) screenSplat({ sound: soundOn }); else if (soundOn) sounds.splat(); })) return;
+      if (mine) throwBall(innerWidth / 2, innerHeight * 0.45, { sound: soundOn, size: Math.min(innerWidth, innerHeight) * 0.55, text: "PLATSCH!" });
+      else { const a = anchor2d(ev.by); if (a) throwBall(a.x, a.y, { sound: soundOn, size: 90, from: { x: innerWidth / 2, y: innerHeight + 30 } }); }
+      return;
+    }
+    const a = mine ? null : in3d() ? scene3d?.anchorOf(ev.by) : anchor2d(ev.by);
+    if (!mine && !a) return;
+    playGag(kind, { x: a?.x, y: a?.y, me: mine, sound: soundOn, n: ev.n });
+  }, mine ? 250 : 450);
+}
+let chatT = 0;
+function sendChat(id) {
+  const t = Date.now();
+  if (t - chatT < 1300) return toast("Nicht so schnell 😄");
+  chatT = t;
+  send("chat", { id });
+}
+function showChat(id, item) {
+  const p = S?.players.find((x) => x.id === id);
+  if (!p) return;
+  if (id === pid) {
+    const hb = $app.querySelector(in3d() ? ".hud-bottom" : ".seat.me .hand") ?? $app.querySelector(".seat.me");
+    const r = hb?.getBoundingClientRect();
+    chatBubble(item, { x: innerWidth / 2, y: r ? r.top - 8 : innerHeight * 0.7, name: "Du", sound: soundOn });
+    return;
+  }
+  const a = in3d() ? scene3d?.anchorOf(id) : anchor2d(id);
+  if (!a) return;
+  // Ganz oben ist kein Platz über dem Schild → Blase seitlich daneben, Richtung Bildmitte
+  if (a.top < 110) chatBubble(item, { x: a.x + (a.x < innerWidth / 2 ? 165 : -165), y: Math.max(8, a.top), name: p.name, sound: soundOn, below: true, side: true });
+  else chatBubble(item, { x: a.x, y: a.top - 6, name: p.name, sound: soundOn });
+}
+const chatOK = () => !!me() && S && S.phase !== "lobby";
+const chatBtn = () => (chatOK() ? `<button class="btn mini icon chatbtn ${ui.chatOpen ? "on" : ""}" data-act="chatToggle" aria-label="Schnellchat" aria-expanded="${!!ui.chatOpen}">💬</button>` : "");
+const chatPanel = () => (ui.chatOpen && chatOK() ? chatPanelHTML() : "");
+const nextLine = () => {
+  if (S?.phase !== "playing") return "";
+  const nx = nextAfter(S.current);
+  if (!nx || nx === S.current) return "";
+  return `<span class="nextline"><span class="dirspin ${S.dir === -1 ? "ccw" : "cw"}">${dirArrow()}</span> danach: <b>${esc(pname(nx))}</b></span>`;
+};
+
 function hud3dView() {
   const mine = me();
   const status = statusLine();
@@ -220,13 +287,15 @@ function hud3dView() {
       <button class="btn mini" data-act="menu">☰ ${esc(S.code)}</button>
       <div class="hud-status ${status.mine ? "mine" : ""} ${status.bad ? "bad" : ""}">
         <div class="big">${esc(status.big)}</div>
-        ${status.sub ? `<div class="sub">${esc(status.sub)}</div>` : ""}
+        ${status.sub || nextLine() ? `<div class="sub">${esc(status.sub ?? "")}${nextLine()}</div>` : ""}
         ${special && S.phase === "playing" ? `<div class="special">${esc(rankName(top.r))}: ${esc(special)}</div>` : ""}
         <div class="ticker ${anim.freshLog ? "fresh" : ""}">${lastLog}</div>
       </div>
       <div class="hud-r">
+        ${chatBtn()}
         <button class="btn mini icon" data-act="sound" aria-label="${soundOn ? "Ton aus" : "Ton an"}">${soundOn ? "🔊" : "🔇"}</button>
         <button class="btn mini" data-act="rules">Regeln</button>
+        ${chatPanel()}
       </div>
     </div>
     <div class="hud-bottom">
@@ -274,6 +343,14 @@ function renderInner() {
   if (use3d && scene3d) {
     const hb = $app.querySelector(".hud-bottom");
     scene3d.setInsets(hb ? hb.getBoundingClientRect().height + 8 : 80);
+    // Statusanzeige: oben (hochkant) → Tisch und Namensschilder darunter; unten links (quer) → Hand schmaler
+    const hs = $app.querySelector(".hud-status")?.getBoundingClientRect();
+    const top = hs && hs.top < innerHeight * 0.3;
+    const bar = [...$app.querySelectorAll(".hud-top > .btn, .hud-r")].map((e) => e.getBoundingClientRect());
+    const barBottom = Math.max(40, ...bar.map((r) => r.bottom));
+    const rect = (r) => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+    scene3d.setHud({ top: barBottom, rects: [...bar, ...(hs ? [hs] : [])].map(rect), pad: (top ? hs.bottom : barBottom) + 8 });
+    scene3d.setSideInset(hs && !top ? hs.right + 10 : 0);
     scene3d.update(S, view3dState());
   } else fitHand();
 }
@@ -422,7 +499,9 @@ function tableCards(p, mine) {
 
 function seatHTML(p, pos) {
   const isTurn = S.current === p.id;
+  const isNext = S.phase === "playing" && !isTurn && nextAfter(S.current) === p.id;
   const tags = [
+    isNext ? `<span class="tag next">${dirArrow()} als Nächstes</span>` : "",
     S.phase === "swap" ? (p.ready ? `<span class="tag ok">bereit</span>` : `<span class="tag">tauscht …</span>`) : "",
     p.place ? `<span class="tag place ${p.place === S.players.length ? "loser" : ""}">${p.place === S.players.length ? "💩 Shithead" : `${p.place}. Platz`}</span>` : "",
     p.gone ? `<span class="tag">raus</span>` : "",
@@ -432,7 +511,7 @@ function seatHTML(p, pos) {
   const hand = S.phase === "over" && p.hand?.length
     ? `<div class="ohand open">${p.hand.slice().sort(byRank).map((c) => face(c, "mini")).join("")}</div>`
     : `<div class="ohand"><span class="fan">${backs}</span><b>${p.handCount}</b></div>`;
-  return `<section class="seat ${pos} ${isTurn ? "turn" : ""} ${p.out ? "out" : ""} ${p.gone ? "gone" : ""}" data-seat="${p.id}">
+  return `<section class="seat ${pos} ${isTurn ? "turn" : ""} ${isNext ? "next" : ""} ${p.out ? "out" : ""} ${p.gone ? "gone" : ""}" data-seat="${p.id}">
     <div class="who" data-pid="${p.id}">${avatar(p.id, p.name)}<span class="nm">${esc(p.name)}</span>
       ${kakiOf(p.name) ? `<span class="sh" title="Kakis in dieser Besetzung">💩${kakiOf(p.name)}</span>` : ""}${p.online ? "" : `<span class="dot off" title="offline"></span>`}${tags}</div>
     <div class="area">${hand}<div class="tcards">${tableCards(p, false)}</div></div>
@@ -511,7 +590,7 @@ function tableView() {
 
   return `<div class="table n${S.players.length}">
     <div class="corner l"><button class="btn mini" data-act="menu">☰ ${esc(S.code)}</button></div>
-    <div class="corner r"><button class="btn mini" data-act="rules">Regeln</button></div>
+    <div class="corner r">${chatBtn()}<button class="btn mini" data-act="rules">Regeln</button>${chatPanel()}</div>
     ${seats}
     <div class="center">
       <div class="piles">
@@ -520,18 +599,20 @@ function tableView() {
           ${pileHTML || `<span class="pc gap"></span>`}
           <span class="cnt">${S.pileCount ? `${S.pileCount} im Stapel` : "leer"}</span>
         </button>
-        <div class="side"><div class="dirind" title="Spielrichtung">${S.dir === -1 ? "↺" : "↻"}</div><div class="burned" title="Verbrannt">🔥 ${S.burnedCount}</div></div>
+        <div class="side"><div class="dirind" title="Spielrichtung"><span class="dirspin ${S.dir === -1 ? "ccw" : "cw"}">${dirArrow()}</span><small>${S.dir === -1 ? "gegen Uhr" : "im Uhrzeiger"}</small></div><div class="burned" title="Verbrannt">🔥 ${S.burnedCount}</div></div>
       </div>
       <div class="status ${status.mine ? "mine" : ""} ${status.bad ? "bad" : ""}">
         <div class="big">${esc(status.big)}</div>
         ${status.sub ? `<div class="sub">${esc(status.sub)}</div>` : ""}
         ${special && S.phase === "playing" ? `<div class="special">${esc(rankName(top.r))}: ${esc(special)}</div>` : ""}
+        ${nextLine()}
         <div class="ticker ${anim.freshLog ? "fresh" : ""}">${lastLog}</div>
       </div>
     </div>
     ${mine ? `<section class="seat me ${myTurn() ? "turn" : ""} ${mine.out ? "out" : ""}" data-seat="${pid}">
       <div class="who" data-pid="${pid}">${avatar(pid, mine.name)}<span class="nm">Du</span>${kakiOf(mine.name) ? `<span class="sh" title="Kakis in dieser Besetzung">💩${kakiOf(mine.name)}</span>` : ""}
-        ${mine.place ? `<span class="tag place ${mine.place === S.players.length ? "loser" : ""}">${mine.place === S.players.length ? "💩 Shithead" : `${mine.place}. Platz`}</span>` : ""}</div>
+        ${mine.place ? `<span class="tag place ${mine.place === S.players.length ? "loser" : ""}">${mine.place === S.players.length ? "💩 Shithead" : `${mine.place}. Platz`}</span>` : ""}
+        ${S.phase === "playing" && !myTurn() && nextAfter(S.current) === pid ? `<span class="tag next">${dirArrow()} du bist als Nächstes</span>` : ""}</div>
       <div class="tcards">${tableCards(mine, true)}</div>
       <div class="hand" style="--n:${S.hand.length}">${handHTML()}</div>
       <div class="actions">${actions}</div>
@@ -566,11 +647,7 @@ function flyMoves(last, old) {
     });
   } else if (last.kind === "pickup") {
     const target = last.by === pid ? $app.querySelector(".seat.me .hand") : $app.querySelector(`[data-seat="${last.by}"] .area`);
-    if (WINTER && !document.body.classList.contains("is3d")) { // in 3D wirft der Schneemann
-      // Winter: wer aufnehmen muss, kriegt einen Schneeball ab
-      if (last.by === pid) throwBall(innerWidth / 2, innerHeight * 0.45, { sound: soundOn, size: Math.min(innerWidth, innerHeight) * 0.55, text: "PLATSCH!" });
-      else { const r = ($app.querySelector(`[data-seat="${last.by}"]`) ?? target)?.getBoundingClientRect(); if (r) throwBall(r.left + r.width / 2, r.top + r.height / 2, { sound: soundOn, size: 90, from: { x: innerWidth / 2, y: innerHeight + 30 } }); }
-    }
+    if (!document.body.classList.contains("is3d")) pickupGag(last); // in 3D kommt der Gag von der Szene
     const from = old["@pile"];
     if (target && from) {
       const ghost = document.createElement("div");
@@ -840,6 +917,8 @@ $app.addEventListener("click", async (e) => {
     case "swapHand": case "swapUp": swapTap(act === "swapHand" ? "hand" : "up", Number(el.dataset.id)); break;
     case "pickCard": if (tapCard(Number(el.dataset.id)) === false) return; break;
     case "view3d": view3d = !view3d; store.set("sh_view", view3d ? "3d" : "2d"); ui.sheet = null; break;
+    case "chatToggle": ui.chatOpen = !ui.chatOpen; break;
+    case "chat": ui.chatOpen = false; sendChat(el.dataset.id); break;
     case "sound": soundOn = !soundOn; store.set("sh_sound", soundOn ? "1" : "0"); scene3d?.setSound(soundOn); break;
     case "clearSel": ui.sel.clear(); break;
     case "autosort": ui.custom = false; toast("Karten wieder automatisch sortiert."); break;

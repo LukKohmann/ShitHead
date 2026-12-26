@@ -16,6 +16,19 @@ Euer Spieletisch im Browser: **Shithead**, **Glaskugel** und **Cambio** – mit 
 ## Shithead in 3D
 Shithead startet in einer 3D-Ansicht aus der Ich-Perspektive: runder Tisch, Avatare mit Profilfoto, Karten fliegen von den Mitspielern auf den Stapel, Verbrennen mit Funken, Aufnehmen mit Wackler, und am Ende wird der Shithead per Toilette weggespült. Bedienung: Karte antippen (nochmal tippen = legen) oder nach oben wischen. Ton und Umschalter auf 2D gibt es oben bzw. im Menü (☰). Geräte ohne 3D-Unterstützung bekommen automatisch die 2D-Ansicht.
 
+## Shithead 3D im TrickTrack-Look
+Tisch, Figuren und Licht sind aus TrickTrack übernommen (das 3D-Brettspiel von Lukas' Bruder): quadratisches Furnierbrett mit Messingadern und Windrose, Filzband und Holzrahmen, Dielentisch im Lampenlicht. Die Mitspieler sind dieselben Figuren wie dort – gezeichnetes Gesicht (blinzelt, lacht, erschrickt), Frisur, T-Shirt in Spielerfarbe mit dem Profilfoto als Aufdruck, Karten in der Hand. Sie schauen zum Spieler am Zug, holen beim Legen aus, jubeln beim Fertigwerden und lachen, wenn jemand aufnehmen muss.
+- **Sitzordnung:** Du vorne, die anderen links, hinten (bis zu drei nebeneinander) und rechts. Hochkant sitzen alle hinter dem Tisch, damit er die volle Breite bekommt.
+- **Keine Überschneidungen:** Die drei Tischkarten jedes Spielers liegen auf einer farbigen Unterlage in seiner Farbe. Die Reihen werden vor dem Zeichnen auf Überschneidung geprüft und bei Bedarf kleiner gemacht. Namensschilder weichen sich gegenseitig und den Bedienelementen aus.
+- **Kamera:** passt Tisch, Figuren und Schilder automatisch in den freien Bereich zwischen oberer Leiste und Hand ein.
+- Dateien: `tt-figur.js` (Figuren), `tt-raum.js` (Tisch, Raum, Licht).
+
+## Shithead: Schnellchat, Spielrichtung, Aufnehm-Gags
+- **Neuer 3D-Look:** Holzdielen, Teppich, lackierter Tisch mit Fuß; die Mitspieler sind Figuren auf Hockern, die ihre Karten in den Händen halten, mit Namensschild (Nummer, Karten, Kakis, „ist dran“ / „als Nächstes“).
+- **Spielrichtung:** Goldene Pfeile laufen am Tischrand in Spielrichtung, zwischen dem, der dran ist, und dem Nächsten leuchten sie hell. In der Statusanzeige steht „danach: …“, in 2D dreht sich der Richtungspfeil und der Nächste ist markiert. Bei einer 9 (Richtungswechsel) gibt es einen großen Dreh-Pfeil.
+- **Schnellchat (💬):** 12 Smileys und 12 Sprüche, erscheinen über dem Kopf bzw. Platz. Nur feste Einträge, kein freier Text, höchstens alle 1,2 Sekunden.
+- **Aufnehmen:** Wer den Stapel nehmen muss, bekommt jedes Mal einen kurzen Gag – Kacki-Regen, Regenwolke mit Trauer-Posaune, Blitz, Tornado oder Heulsuse (im Winter-Zeitraum auch der Schneeball). Alle am Tisch sehen denselben Gag. Bei dir selbst über den ganzen Bildschirm.
+
 ## Winter-Special (24.–27. Dezember)
 Läuft automatisch nur vom 24. bis 27.12. (deutsche Zeit), danach ist alles wieder normal. Zum Ausprobieren an anderen Tagen: `?winter=1` an die Adresse hängen, mit `?winter=0` wieder aus.
 - Startseite: Schneefall (Schnee bleibt unten liegen, Wischen erzeugt Wind), Lichterkette, Herz halb Österreich/halb Deutschland zwischen den beiden Flaggen, „Frohe Weihnachten!“. Herz antippen = Herzchen + Glöckchen. Schneemann antippen = er winkt, sagt was und spielt Jingle Bells. Irgendwo in den Hintergrund tippen = er wirft einen Schneeball dorthin.
@@ -51,6 +64,8 @@ Läuft im Cloudflare-Worker **`shithead`** (der Name muss so bleiben – dort li
 | `account.js` | Gemeinsame Konten, Profilbilder, Anmeldefelder, Bilanz-Anzeige |
 | `index.js` | Cloudflare Worker: Tische aller Spiele + zentrale Registry (Konten & Bilanzen) |
 | `shithead.html`, `sh-*.js`, `sh-style.css` | Shithead (`sh-3d.js` = 3D-Ansicht) |
+| `tt-figur.js`, `tt-raum.js` | Figuren und Tisch im TrickTrack-Look (aus dem Spiel von Lukas' Bruder übernommen) |
+| `fun.js`, `chat.js` | Aufnehm-Gags, Schnellchat-Blasen, Richtungswechsel (`chat.js` auch vom Server benutzt) |
 | `winter.js`, `xmas-3d.js` | Winter-Special: Schnee, Schneebälle, Glöckchen, Schneemann & Mützen in 3D |
 | `kr-3d.js` | Gemeinsamer 3D-Unterbau für Glaskugel und Cambio (Tisch, Avatare, Karten, Effekte, Ton) |
 | `three.module.min.js`, `three.core.min.js` | 3D-Bibliothek Three.js |

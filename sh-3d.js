@@ -2,10 +2,13 @@
 import * as THREE from "./three.module.min.js";
 import { winterOn } from "./winter.js";
 import { addSantaHat, createSnowman } from "./xmas-3d.js";
+import { makeAvatar, styleAvatar, setFan, tickAvatar, emote as emoteFig } from "./tt-figur.js";
+import { buildRoom } from "./tt-raum.js";
 const WINTER = winterOn();          // 24.–27.12.: Mützen, Schneemann, Schneebälle
 
 const W = 0.82, H = 1.15;          // Kartengröße auf dem Tisch
-const R = 5.0;                     // Tischradius
+const HT = 5.4;                    // halbe Brettbreite (quadratischer Tisch wie bei TrickTrack)
+const R = HT;                      // (alter Name, z. B. für die Hand-Ausrichtung)
 const HAND_D = 2.2;                // Abstand der Hand vor der Kamera
 const HAND_S = 0.62;               // Hand-Karten sind etwas kleiner
 const PILE = new THREE.Vector3(0.75, 0, 0.25);
@@ -13,7 +16,10 @@ const DECK = new THREE.Vector3(-1.05, 0, 0.25);
 const BURN = new THREE.Vector3(2.45, 0, 0.45);
 const TOILET = new THREE.Vector3(0, 0, -0.9);
 const CARD_T = 0.006;              // „Dicke“ für Stapelhöhen
+const CHEV_R = 3.3;                // Richtungspfeile im Messingring um die Mitte
+const ROW_IN = 1.0;                // Abstand der Kartenreihe vom Brettrand
 const PI = Math.PI;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
@@ -43,60 +49,34 @@ const CARD_GEO = cardGeometry(W, H, 0.07);
 const GLOW_GEO = cardGeometry(W + 0.12, H + 0.12, 0.12);
 
 export function createTable3D(host, api) {
-  // ---------------------------------------------------------------- Renderer, Kamera, Licht
+  // ---------------------------------------------------------------- Renderer, Kamera, Raum (Stil: TrickTrack)
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   host.appendChild(renderer.domElement);
+  // Namensschilder als HTML über der Szene (gestochen scharf)
+  const plateLayer = document.createElement("div");
+  plateLayer.className = "plates3d";
+  host.appendChild(plateLayer);
   renderer.domElement.style.touchAction = "none";
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#160a18");
-  scene.fog = new THREE.Fog("#160a18", 14, 30);
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 80);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
   scene.add(camera);
   const handGroup = new THREE.Group();
   camera.add(handGroup);
+  const room = buildRoom(scene, renderer, { HT, trackR: CHEV_R, pileRect: [-1.75, -0.55, 1.55, 1.05] });
 
-  scene.add(new THREE.HemisphereLight("#ffe9cf", "#2a1230", 0.9));
-  const lamp = new THREE.SpotLight("#ffd9a0", 120, 30, 0.75, 0.55, 1.6);
-  lamp.position.set(0, 11, 1.5);
-  lamp.target.position.set(0, 0, 0);
-  lamp.castShadow = true;
-  lamp.shadow.mapSize.set(1024, 1024);
-  lamp.shadow.bias = -0.0004;
-  scene.add(lamp, lamp.target);
-  const fill = new THREE.DirectionalLight("#b9a0ff", 0.35);
-  fill.position.set(-6, 5, 8);
-  scene.add(fill);
-
-  // ---------------------------------------------------------------- Raum & Tisch
-  const feltTex = (() => {
-    const c = document.createElement("canvas"); c.width = c.height = 1024;
-    const g = c.getContext("2d");
-    const grd = g.createRadialGradient(512, 512, 80, 512, 512, 512);
-    grd.addColorStop(0, "#6a3570"); grd.addColorStop(0.7, "#4a2350"); grd.addColorStop(1, "#2e1333");
-    g.fillStyle = grd; g.fillRect(0, 0, 1024, 1024);
-    for (let i = 0; i < 26000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? "255,255,255" : "0,0,0"},${Math.random() * 0.05})`; g.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2); }
-    g.strokeStyle = "rgba(242,193,78,.55)"; g.lineWidth = 6; g.beginPath(); g.arc(512, 512, 470, 0, PI * 2); g.stroke();
-    g.strokeStyle = "rgba(242,193,78,.25)"; g.lineWidth = 2; g.beginPath(); g.arc(512, 512, 455, 0, PI * 2); g.stroke();
-    g.font = "bold 64px system-ui, sans-serif"; g.fillStyle = "rgba(242,193,78,.18)"; g.textAlign = "center";
-    g.save(); g.translate(512, 512); g.fillText("KACKI ROYAL", 0, 330); g.restore();
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
-  })();
-  const table = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshStandardMaterial({ map: feltTex, roughness: 0.95 }));
-  table.rotation.x = -PI / 2; table.receiveShadow = true;
-  scene.add(table);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.12, 0.2, 18, 120), new THREE.MeshStandardMaterial({ color: "#5a3420", roughness: 0.45, metalness: 0.1 }));
-  rim.rotation.x = PI / 2; rim.position.y = 0.02; rim.castShadow = true; rim.receiveShadow = true;
-  scene.add(rim);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.1, R - 0.3, 0.5, 80, 1, true), new THREE.MeshStandardMaterial({ color: "#3a2014", roughness: 0.6 }));
-  base.position.y = -0.26; scene.add(base);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: "#1d0d1f", roughness: 1 }));
-  floor.rotation.x = -PI / 2; floor.position.y = -3.2; floor.receiveShadow = true; scene.add(floor);
+  // Richtungspfeile: laufen im Messingring um die Tischmitte, zwischen „ist dran“ und „als Nächstes“ leuchten sie hell
+  const chevGeo = (() => { const sh = new THREE.Shape(); sh.moveTo(-0.13, -0.13); sh.lineTo(0.03, 0); sh.lineTo(-0.13, 0.13); sh.lineTo(-0.05, 0.13); sh.lineTo(0.11, 0); sh.lineTo(-0.05, -0.13); sh.closePath(); return new THREE.ShapeGeometry(sh); })();
+  const chevrons = Array.from({ length: 34 }, () => {
+    const m = new THREE.Mesh(chevGeo, new THREE.MeshBasicMaterial({ color: "#ffd98a", transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false }));
+    m.renderOrder = 2; scene.add(m); return m;
+  });
+  const dirState = { on: false, dir: 1, aCur: 0, span: 0, phase: 0, boost: 0, lastDir: null };
 
   // ---------------------------------------------------------------- Kartentexturen
   const faceCache = new Map();
@@ -128,8 +108,8 @@ export function createTable3D(host, api) {
     g.font = "56px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji'"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("💩", cw / 2, ch / 2 + 4);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
   })();
-  const backMat = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.6 });
-  const backFlat = new THREE.MeshBasicMaterial({ map: backTex });
+  const backMat = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.6, envMapIntensity: 0.25, toneMapped: false });
+  const backFlat = new THREE.MeshBasicMaterial({ map: backTex, toneMapped: false });
   const glowMat = new THREE.MeshBasicMaterial({ color: "#f2c14e", transparent: true, opacity: 0.9, depthWrite: false });
   const hintMat = new THREE.MeshBasicMaterial({ color: "#7fd1c7", transparent: true, opacity: 0.55, depthWrite: false });
 
@@ -139,8 +119,8 @@ export function createTable3D(host, api) {
       this.key = key;
       this.card = card ?? null;
       this.obj = new THREE.Group();
-      this.lit = card ? new THREE.MeshStandardMaterial({ map: faceTexture(card), roughness: 0.55 }) : backMat;
-      this.flat = card ? new THREE.MeshBasicMaterial({ map: faceTexture(card) }) : backFlat;
+      this.lit = card ? new THREE.MeshStandardMaterial({ map: faceTexture(card), roughness: 0.55, envMapIntensity: 0.25, toneMapped: false }) : backMat;
+      this.flat = card ? new THREE.MeshBasicMaterial({ map: faceTexture(card), toneMapped: false }) : backFlat;
       this.front = new THREE.Mesh(CARD_GEO, this.lit);
       this.front.position.z = 0.003;
       this.backM = new THREE.Mesh(CARD_GEO, backMat);
@@ -224,7 +204,7 @@ export function createTable3D(host, api) {
   }
   let shake = 0;
   // Winter: Schneemann links vorne am Tisch, schaut zu mir
-  const snowman = WINTER ? createSnowman(scene, { pos: new THREE.Vector3(-3.55, 0, 1.75), face: new THREE.Vector3(0, 0, R + 4), scale: 0.78 }) : null;
+  const snowman = WINTER ? createSnowman(scene, { pos: new THREE.Vector3(-4.3, 0, 4.05), face: new THREE.Vector3(0, 0, R + 6), scale: 0.62 }) : null;
 
   // ---------------------------------------------------------------- Geräusche (im Browser erzeugt)
   const sound = { ctx: null, on: true, noise: null };
@@ -298,32 +278,27 @@ export function createTable3D(host, api) {
     g.font = "800 50px system-ui, sans-serif"; g.fillText(lines[0], 256, lines[1] ? 56 : 76, 470);
     if (lines[1]) { g.font = "600 34px system-ui, sans-serif"; g.globalAlpha = 0.85; g.fillText(lines[1], 256, 106, 470); }
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
     sp.scale.set(2.0, 0.59, 1); sp.renderOrder = 10;
     return sp;
   }
-  const avatars = new Map(); // pid → { group, head, ring, labelKey, label }
+  // Figuren wie bei TrickTrack: gezeichnetes Gesicht, Frisur, T-Shirt in Spielerfarbe mit Profilfoto, Karten in der Hand
+  const avatars = new Map(); // pid → Figur
   function avatarFor(p, color) {
     let a = avatars.get(p.id);
-    if (a && a.name === p.name) return a;
-    if (a) { scene.remove(a.group); avatars.delete(p.id); }
-    const group = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 0.9, 6, 16), new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
-    body.position.y = 0.55; body.castShadow = true;
-    const head = new THREE.Group();
-    const face = new THREE.Mesh(new THREE.CircleGeometry(0.66, 48), new THREE.MeshBasicMaterial({ map: headTexture(p.name, color) }));
-    const backside = new THREE.Mesh(new THREE.CircleGeometry(0.66, 48), new THREE.MeshStandardMaterial({ color }));
-    backside.rotation.y = PI; backside.position.z = -0.01;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.06, 10, 48), new THREE.MeshStandardMaterial({ color: "#f2c14e", emissive: "#f2c14e", emissiveIntensity: 0, roughness: 0.4, metalness: 0.4 }));
-    head.add(face, backside, ring);
-    if (WINTER) addSantaHat(head);
-    head.position.y = 1.9;
-    group.add(body, head);
-    scene.add(group);
-    a = { group, head, ring, face, name: p.name, color, label: null, labelKey: "", hitT: -9 };
-    avatars.set(p.id, a);
+    if (!a) {
+      a = makeAvatar(scene, backTex);
+      const plate = document.createElement("div"); plate.className = "pc3d"; plateLayer.appendChild(plate);
+      Object.assign(a, { id: p.id, plate, plateKey: "", turn: false, hitT: -9 });
+      if (WINTER) addSantaHat(a.head).scale.setScalar(1.5);
+      avatars.set(p.id, a);
+    }
+    styleAvatar(a, { name: p.name, color, photo: api.photo(p.name) });
+    a.name = p.name;
     return a;
   }
+  const handPos = (a) => a.fanRoot.getWorldPosition(new THREE.Vector3());
+  const emote = (id, kind, d = 0.6) => emoteFig(avatars.get(id), kind, d, clock);
 
   // ---------------------------------------------------------------- Stapel & Deck
   const deckBox = new THREE.Mesh(new THREE.BoxGeometry(W, 1, H), [
@@ -358,38 +333,93 @@ export function createTable3D(host, api) {
     return sp;
   }
 
-  // ---------------------------------------------------------------- Kamera & Layout
-  let insetBottom = 80, viewW = 1, viewH = 1;
+  // ---------------------------------------------------------------- Kamera & Sitzordnung
+  let insetBottom = 80, sideInset = 0, viewW = 1, viewH = 1, topPad = 56, camOffY = 0, fitKey = "", avoidRects = [];
+  const isPortrait = () => viewW / viewH < 0.8;
+  const avScale = () => (isPortrait() ? 1.16 : 1.32) * room.K;
+  // Plätze am quadratischen Tisch: ich vorne, die anderen links, hinten (bis zu drei nebeneinander) und rechts – in Spielrichtung
+  const SIDES = { 1: ["B"], 2: ["L", "R"], 3: ["L", "B", "R"], 4: ["L", "B1", "B2", "R"], 5: ["L", "B1", "B2", "B3", "R"] };
+  const CENTER_RECT = [-1.85, -0.75, 3.1, 1.15]; // Stapel, Ablage und Verbranntes in der Mitte
+  function seatLayout(S, v) {
+    const n = S.players.length, m = Math.max(0, S.players.findIndex((p) => p.id === v.pid));
+    const others = n - 1, codes = SIDES[Math.min(5, others)] ?? [];
+    const backN = codes.filter((c) => c[0] === "B").length;
+    const K = room.K, port = isPortrait();
+    const geo = (code) => {
+      if (code === "F") return { out: [0, 1], c: [0, HT - ROW_IN], av: null };
+      // hochkant sitzen die seitlichen Mitspieler hinten an den Ecken – so bleibt der Tisch breit (wie bei TrickTrack)
+      if (code === "L") return { out: [-1, 0], c: [-(HT - ROW_IN), -0.3], av: port ? [-(HT + 0.15), -(HT + 0.55)] : [-(HT + 2.5 * K), -0.83] };
+      if (code === "R") return { out: [1, 0], c: [HT - ROW_IN, -0.3], av: port ? [HT + 0.15, -(HT + 0.55)] : [HT + 2.5 * K, -0.83] };
+      const idx = code === "B" ? 0 : Number(code[1]) - 1, span = backN === 3 ? 0.62 : backN === 2 ? 0.5 : 0;
+      const x = backN === 1 ? 0 : (idx - (backN - 1) / 2) * span * 2 * HT / (backN - 1 || 1);
+      return { out: [0, -1], c: [x, -(HT - ROW_IN)], av: [x, -(HT + (port ? 2.4 : 2.5) * K)] };
+    };
+    const map = new Map();
+    S.players.forEach((p, i) => {
+      const k = (i - m + n) % n;
+      const g = geo(k === 0 ? "F" : codes[k - 1] ?? "B");
+      const a = Math.atan2(g.out[1], g.out[0]);
+      const center = new THREE.Vector3(g.c[0], 0, g.c[1]);
+      const tan = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+      const inward = new THREE.Vector3(-g.out[0], 0, -g.out[1]);
+      const av = g.av ? new THREE.Vector3(g.av[0], 0, g.av[1]) : null;
+      const yaw = av ? Math.atan2(0 - av.x, HT - av.z) : 0;
+      map.set(p.id, { k, a, theta: PI / 2 - a, center, tan, inward, out: new THREE.Vector3(g.out[0], 0, g.out[1]), av, yaw, sc: k === 0 ? 1 : 1, angle: Math.atan2(center.z, center.x) });
+    });
+    // Kartenreihen dürfen sich nie überschneiden – weder untereinander noch mit der Mitte. Notfalls werden die der anderen kleiner.
+    const rect = (st) => { const hl = (1.02 + W / 2 + 0.17) * st.sc, hd = (H / 2 + 0.25) * st.sc; const alongX = Math.abs(st.tan.x) > 0.5; return [st.center.x - (alongX ? hl : hd), st.center.z - (alongX ? hd : hl), st.center.x + (alongX ? hl : hd), st.center.z + (alongX ? hd : hl)]; };
+    const hitR = (A, B, g = 0.3) => A[0] < B[2] + g && A[2] + g > B[0] && A[1] < B[3] + g && A[3] + g > B[1];
+    const list = [...map.values()];
+    for (let it = 0; it < 12; it++) {
+      const rs = list.map(rect);
+      let bad = rs.some((r, i) => hitR(r, CENTER_RECT) || rs.some((q, j) => j > i && hitR(r, q)));
+      if (!bad) break;
+      for (const st of list) if (st.k !== 0) st.sc = Math.max(0.5, st.sc * 0.93);
+    }
+    return map;
+  }
+  const slotOf = (st, j) => st.center.clone().addScaledVector(st.tan, (j - 1) * 1.02 * st.sc);
+  const onRing = (a, r, y = 0) => new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a));
+
+  // Kamera wie bei TrickTrack: von schräg oben, Abstand so gewählt, dass Tisch, Figuren und Namensschilder ins Bild passen
+  const fitPts = [];
+  function basePol(botPad) { const r = ((viewH - topPad - botPad) / Math.max(1, viewW)) * 0.9; return Math.acos(Math.max(viewW > viewH ? 0.83 : 0.72, Math.min(0.92, r))); }
+  function handPx() { const vh = 2 * HAND_D * Math.tan((camera.fov * PI) / 360); const hs = Math.min(HAND_S, (vh * (isPortrait() ? 0.17 : 0.23)) / H); return (H * hs * viewH) / vh; }
+  function fitCamera() {
+    camera.clearViewOffset(); camera.aspect = viewW / viewH; camera.updateProjectionMatrix();
+    const botPad = Math.max(90, insetBottom + handPx() * 0.96 + 6);
+    const pol = basePol(botPad);
+    fitPts.length = 0; fitPts.push(...room.corners);
+    const L = [[-2, 0, 0], [2, 0, 0], [-1.5, 3.9, 0], [1.5, 3.9, 0], [0, 5.3, 0], [-2.2, 1.7, 0.5], [2.2, 1.7, 0.5]];
+    for (const a of avatars.values()) { if (!a.g.visible) continue; a.g.updateMatrixWorld(true); for (const q of L) fitPts.push(new THREE.Vector3(q[0], q[1], q[2]).applyMatrix4(a.g.matrixWorld)); }
+    // Abstand so wählen, dass alle Punkte in den freien Bereich passen; danach mittig hineinschieben
+    const ay = Math.max(0.25, 1 - (topPad + botPad) / viewH) * 0.97, v = new THREE.Vector3();
+    const place = (d) => { camera.position.set(0, d * Math.cos(pol), d * Math.sin(pol)); camera.lookAt(0, 0, 0.6); camera.updateMatrixWorld(); };
+    const bounds = () => { let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const c of fitPts) { v.copy(c).project(camera); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); } return { x0, x1, y0, y1 }; };
+    let lo = 4, hi = 120;
+    for (let i = 0; i < 20; i++) {
+      const d = (lo + hi) / 2; place(d);
+      const b = bounds();
+      if (b.x1 - b.x0 <= 1.9 && b.y1 - b.y0 <= 2 * ay && Math.max(Math.abs(b.x0), Math.abs(b.x1)) <= 0.96) hi = d; else lo = d;
+    }
+    place(hi);
+    const b = bounds();
+    // quer: mittig; hochkant: der Tisch rückt nach unten an die Hand heran, freier Platz bleibt oben
+    camOffY = (botPad - topPad) / 2 + (isPortrait() ? -ay - b.y0 : -(b.y1 + b.y0) / 2) * (viewH / 2);
+    camera.setViewOffset(viewW, viewH, 0, camOffY, viewW, viewH);
+    camera.updateProjectionMatrix();
+  }
   function resize() {
     viewW = host.clientWidth || window.innerWidth; viewH = host.clientHeight || window.innerHeight;
     renderer.setSize(viewW, viewH, false);
     renderer.domElement.style.width = "100%"; renderer.domElement.style.height = "100%";
-    const aspect = viewW / viewH;
-    camera.aspect = aspect;
-    const portrait = aspect < 1;
-    camera.fov = portrait ? 66 : aspect < 1.4 ? 58 : 52;
-    if (portrait) camera.position.set(0, 12.5, R + 7.2); else camera.position.set(0, 6.8, R + 3.3);
-    camera.lookAt(0, 0, portrait ? -0.6 : 0.25);
-    camera.updateProjectionMatrix();
-    if (last.S) layout(last.S, last.v, true);
+    fitKey = "";
+    if (last.S) layout(last.S, last.v, true); else fitCamera();
   }
   const handFrame = () => {
     const vh = 2 * HAND_D * Math.tan((camera.fov * PI) / 360);
     return { vh, vw: vh * camera.aspect, pxToWorld: vh / viewH };
   };
-
-  // k = 0 bin ich (vorne). Die anderen sitzen gegenüber, je nach Bildformat enger zusammen.
-  const seatAngle = (k, n) => {
-    if (k === 0) return PI / 2;
-    if (n === 2) return PI / 2 + PI;
-    const spread = Math.min((360 / n) * (n - 2), camera.aspect < 1 ? 92 : 130);
-    const phi = 180 - spread / 2 + (spread * (k - 1)) / (n - 2);
-    return PI / 2 + (phi * PI) / 180;
-  };
-  // Tischkarten: meine liegen weiter zur Mitte, damit die Hand sie nicht verdeckt
-  const slotCenter = (k, a) => onRing(a, k === 0 ? R - 2.45 : R - 1.55);
-  const slotPos = (k, a, j) => slotCenter(k, a).addScaledVector(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), (j - 1) * 1.02);
-  const onRing = (a, r, y = 0) => new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a));
   const qYaw = (t) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t);
   const qX = (t) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), t);
   const qY = (t) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t);
@@ -403,47 +433,44 @@ export function createTable3D(host, api) {
 
   // ---------------------------------------------------------------- Zustand → Szene
   const vis = new Map();          // key → CardVis
-  const last = { S: null, v: null, lastN: null, logN: null, places: new Map(), overRound: null };
+  const last = { S: null, v: null, lastN: null, logN: null, places: new Map(), overRound: null, hc: new Map() };
   let pickables = [];
   let finale = null;
 
-  function specOfState(S, v) {
+  function specOfState(S, v, seats) {
     const out = new Map();
-    const n = S.players.length;
-    const m = Math.max(0, S.players.findIndex((p) => p.id === v.pid));
     const over = S.phase === "over";
     const { vh, vw, pxToWorld } = handFrame();
-    S.players.forEach((p, i) => {
-      const k = (i - m + n) % n;
-      const a = seatAngle(k, n);
-      const theta = PI / 2 - a;
+    S.players.forEach((p) => {
+      const st = seats.get(p.id);
+      const theta = st.theta, tsc = st.sc;
       const mine = p.id === v.pid;
-      const c = slotCenter(k, a);
       for (let j = 0; j < 3; j++) {
-        const slot = slotPos(k, a, j);
+        const slot = slotOf(st, j);
         const d = p.down[j];
-        if (d && typeof d === "object") out.set(`c:${d.id}`, { card: d, world: true, pos: slot.clone().setY(0.012), quat: qFlat(theta, true, (hash(d.id) - 0.5) * 0.1), where: "table" });
-        else if (d) out.set(`d:${p.id}:${j}`, { world: true, pos: slot.clone().setY(0.012), quat: qFlat(theta, false, 0), where: "down", pick: mine ? { kind: "down", idx: j } : null });
+        if (d && typeof d === "object") out.set(`c:${d.id}`, { card: d, world: true, pos: slot.clone().setY(0.012), quat: qFlat(theta, true, (hash(d.id) - 0.5) * 0.1), scale: tsc, where: "table" });
+        else if (d) out.set(`d:${p.id}:${j}`, { world: true, pos: slot.clone().setY(0.012), quat: qFlat(theta, false, 0), scale: tsc, where: "down", pick: mine ? { kind: "down", idx: j } : null });
         const u = p.up[j];
         if (u) {
           const sel = mine && (v.sel.has(u.id) || v.swapPick?.up === u.id);
-          out.set(`c:${u.id}`, { card: u, world: true, pos: slot.clone().addScaledVector(c.clone().normalize(), -0.14).setY(0.035 + (sel ? 0.12 : 0)), quat: qFlat(theta, true, (hash(u.id) - 0.5) * 0.12), where: "up",
+          out.set(`c:${u.id}`, { card: u, world: true, pos: slot.clone().addScaledVector(st.inward, 0.14 * tsc).setY(0.035 + (sel ? 0.12 : 0)), quat: qFlat(theta, true, (hash(u.id) - 0.5) * 0.12), scale: tsc, where: "up",
             pick: mine ? { kind: "up", id: u.id } : null, sel, hint: mine && v.playable.has(u.id), dim: mine && v.dimUp && !v.playable.has(u.id) });
         }
       }
       if (mine) return;
-      // Hand der anderen: Kartenrücken als Fächer vor dem Avatar (am Ende offen)
+      // Hand der anderen: hält die Figur selbst als Fächer. Am Ende liegen die Karten offen vor ihr.
       const shown = over && Array.isArray(p.hand) ? p.hand : null;
-      const cnt = shown ? shown.length : Math.min(p.handCount, 10);
-      const fc = onRing(a, R + 0.45, 1.25);
+      if (!shown || !st.av) return;
+      const cnt = shown.length;
+      const sc = 1;
+      const fc = st.av.clone().addScaledVector(st.inward, 1.05).setY(1.0);
       const fanQ = qYaw(theta + (shown ? PI : 0)).multiply(qX(shown ? 0.25 : -0.25));
       for (let j = 0; j < cnt; j++) {
         const off = j - (cnt - 1) / 2;
-        const local = new THREE.Vector3(off * 0.17 * (shown ? -1 : 1), -Math.abs(off) * 0.02, j * 0.004 * (shown ? 1 : -1));
+        const local = new THREE.Vector3(off * 0.17 * sc * (shown ? -1 : 1), -Math.abs(off) * 0.02 * sc, j * 0.004 * (shown ? 1 : -1));
         const pos = fc.clone().add(local.applyQuaternion(qYaw(theta + (shown ? PI : 0))));
         const quat = fanQ.clone().multiply(qZ(-off * 0.1 * (shown ? -1 : 1)));
-        if (shown) out.set(`c:${shown[j].id}`, { card: shown[j], world: true, pos, quat, scale: 0.55, where: "fan", owner: p.id });
-        else out.set(`oh:${p.id}:${j}`, { world: true, pos, quat, scale: 0.55, where: "fan", owner: p.id });
+        out.set(`c:${shown[j].id}`, { card: shown[j], world: true, pos, quat, scale: 0.5, where: "fan", owner: p.id });
       }
     });
     // Eigene Hand (vor der Kamera)
@@ -451,12 +478,12 @@ export function createTable3D(host, api) {
     const nH = hand.length;
     const hs = Math.min(HAND_S, (vh * (camera.aspect < 1 ? 0.17 : 0.23)) / H);
     const cw = W * hs, ch = H * hs;
-    const maxW = vw * 0.9;
+    const maxW = sideInset ? Math.max(vw * 0.4, vw * (1 - (2 * sideInset) / viewW)) * 0.96 : vw * 0.9;
     let rows = [hand];
     let spacing = nH > 1 ? Math.min(cw * 0.8, (maxW - cw) / (nH - 1)) : 0;
     if (nH > 10 && spacing < cw * 0.24) { const h2 = Math.ceil(nH / 2); rows = [hand.slice(0, h2), hand.slice(h2)]; }
     // Am Rundenende sinkt die Hand nach unten – dann sieht man das Finale
-    const bottom = -vh / 2 + insetBottom * pxToWorld + ch / 2 + 0.03 - (S.phase === "over" ? ch * 0.75 : 0);
+    const bottom = -vh / 2 + (insetBottom - camOffY) * pxToWorld + ch / 2 + 0.03 - (S.phase === "over" ? ch * 0.75 : 0);
     rows.forEach((row, r) => {
       const rn = row.length;
       const sp = rn > 1 ? Math.min(cw * 0.8, (maxW - cw) / (rn - 1)) : 0;
@@ -494,6 +521,78 @@ export function createTable3D(host, api) {
 
   function worldOf(obj) { obj.updateWorldMatrix(true, false); const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); obj.matrixWorld.decompose(p, q, s); return { p, q, s: s.x }; }
 
+  // Figuren an ihre Plätze, Namensschilder, Richtungspfeile
+  function placeFigures(S, v, seats, instant, fresh) {
+    const nextId = nextAfter(S, S.current);
+    const dir = S.dir === -1 ? -1 : 1;
+    if (dirState.lastDir != null && dirState.lastDir !== dir && !instant) dirState.boost = 1;
+    dirState.lastDir = dir;
+    dirState.on = S.phase === "playing";
+    dirState.dir = dir;
+    const aC = seats.get(S.current)?.angle, aN = seats.get(nextId)?.angle;
+    dirState.aCur = aC ?? 0;
+    dirState.span = aC == null || aN == null || nextId === S.current ? 0 : (((aN - aC) * dir) % (PI * 2) + PI * 2) % (PI * 2);
+    const seen = new Set();
+    const avs = avScale();
+    S.players.forEach((p, i) => {
+      if (p.id === v.pid) return;
+      seen.add(p.id);
+      const st = seats.get(p.id);
+      const av = avatarFor(p, v.color(p.id));
+      av.g.position.copy(st.av);
+      av.g.rotation.set(-0.42, st.yaw, 0); // lehnen sich zur Kamera, damit man die Gesichter sieht
+      av.g.scale.setScalar(avs);
+      av.g.visible = !(finale && finale.pid === p.id && finale.hideSeat);
+      av.k = st.k;
+      const showHand = S.phase === "over" && Array.isArray(p.hand);
+      setFan(av, showHand || p.gone || p.out ? 0 : Math.min(8, p.handCount));
+      av.jm.transparent = !!p.gone; av.jm.opacity = p.gone ? 0.35 : 1;
+      const loser = S.phase === "over" && p.place === Math.max(...S.players.map((x) => x.place || 0));
+      const status = p.gone ? "nicht mehr dabei" : p.place ? (loser ? "💩 Shithead" : `fertig · ${p.place}. Platz`) : S.phase === "swap" ? (p.ready ? "bereit ✓" : "tauscht …") : `${p.handCount} ${p.handCount === 1 ? "Karte" : "Karten"}`;
+      const kk = v.kakis(p.name);
+      const turn = S.current === p.id, next = S.phase === "playing" && nextId === p.id && !turn;
+      const key = `${p.name}|${status}|${kk}|${turn}|${next}|${loser}|${p.online}|${S.dir}|${i}|${v.color(p.id)}`;
+      if (av.plateKey !== key) {
+        av.plate.className = `pc3d ${turn ? "on" : ""} ${next ? "nx" : ""} ${loser ? "bad" : ""} ${p.gone ? "gone" : ""} ${!p.online && !p.gone ? "off" : ""}`;
+        av.plate.style.setProperty("--c", v.color(p.id));
+        av.plate.dataset.next = `${S.dir === -1 ? "↺" : "↻"} NÄCHSTER`;
+        av.plate.innerHTML = `<span class="dot">${i + 1}</span><span class="nm">${esc(p.name)}<small>${esc(status)}${!p.online && !p.gone ? " · offline" : ""}</small></span>${kk ? `<span class="kk">💩${kk}</span>` : ""}`;
+        av.plateKey = key; av.plateW = 0;
+      }
+      av.turn = turn;
+      // Spieler wird fertig → Jubel und Konfetti
+      const prevPlace = last.places.get(p.id);
+      if (!instant && !fresh && p.place && !prevPlace && !loser) { emote(p.id, "cheer", 1.4); burst(av.g.position.clone().setY(2.4), { colors: ["#f2c14e", "#7fd1c7", "#f28c6b", "#b59cf5", "#ffffff"], n: 90, up: 4, gravity: -6, life: 1.6, size: 0.12 }); sfx.ding(); }
+      if (!instant && !fresh && loser && !prevPlace) emote(p.id, "ouch", 1.4);
+      last.places.set(p.id, p.place);
+    });
+    for (const [id, a] of avatars) if (!seen.has(id)) { scene.remove(a.g); a.plate.remove(); avatars.delete(id); }
+    const meP = S.players.find((p) => p.id === v.pid);
+    if (meP) { if (!instant && !fresh && meP.place && !last.places.get(meP.id) && S.phase !== "over") { burst(camera.position.clone().add(new THREE.Vector3(0, -1.5, -3)), { colors: ["#f2c14e", "#7fd1c7", "#f28c6b", "#b59cf5"], n: 120, up: 4, gravity: -6, life: 1.6 }); sfx.ding(); } last.places.set(meP.id, meP.place); }
+    activeAt = S.current === v.pid ? new THREE.Vector3(0, 0, HT + 2) : avatars.get(S.current)?.g.position ?? null;
+  }
+  let activeAt = null;
+  // Farbige Unterlage unter den drei Tischkarten jedes Spielers – man sieht sofort, welche Karten wem gehören
+  const matGeo = (() => { const w = 2 * 1.02 + W + 0.34, h = H + 0.5, r = 0.22, x = -w / 2, y = -h / 2, sh = new THREE.Shape();
+    sh.moveTo(x + r, y); sh.lineTo(x + w - r, y); sh.quadraticCurveTo(x + w, y, x + w, y + r); sh.lineTo(x + w, y + h - r); sh.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    sh.lineTo(x + r, y + h); sh.quadraticCurveTo(x, y + h, x, y + h - r); sh.lineTo(x, y + r); sh.quadraticCurveTo(x, y, x + r, y); return new THREE.ShapeGeometry(sh, 6); })();
+  const mats = new Map();
+  function placeMats(S, v, seats) {
+    const seen = new Set();
+    for (const p of S.players) {
+      const st = seats.get(p.id); if (!st) continue; seen.add(p.id);
+      let m = mats.get(p.id);
+      if (!m) { m = new THREE.Mesh(matGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false })); m.renderOrder = 1; scene.add(m); mats.set(p.id, m); }
+      m.material.color.set(v.color(p.id));
+      m.position.copy(st.center).addScaledVector(st.inward, 0.07 * st.sc).setY(0.004);
+      m.quaternion.copy(qFlat(st.theta, true));
+      m.scale.setScalar(st.sc);
+      m.userData.turn = S.current === p.id;
+      m.visible = S.phase !== "lobby";
+    }
+    for (const [id, m] of mats) if (!seen.has(id)) { scene.remove(m); mats.delete(id); }
+  }
+
   function layout(S, v, instant = false) {
     const prevLast = last.lastN, prevLog = last.logN;
     const ev = S.last && S.last.n !== prevLast && prevLast != null ? S.last : null;
@@ -501,7 +600,27 @@ export function createTable3D(host, api) {
     const burned = newLogs.some((l) => l.kind === "burn");
     const fresh = !last.S;
     last.lastN = S.last?.n ?? last.lastN; last.logN = S.log.at(-1)?.n ?? last.logN;
-    const { out, bodyH } = specOfState(S, v);
+    const seats = seatLayout(S, v);
+    last.seats = seats;
+    placeFigures(S, v, seats, instant, fresh);
+    placeMats(S, v, seats);
+    const fk = `${viewW}x${viewH}|${Math.round(insetBottom)}|${Math.round(topPad)}|${[...avatars.values()].filter((a) => a.g.visible).length}|${[...seats.values()].map((x) => x.k + ":" + x.center.x.toFixed(2) + x.center.z.toFixed(2)).join(",")}`;
+    if (fk !== fitKey) { fitKey = fk; fitCamera(); }
+    const { out, bodyH } = specOfState(S, v, seats);
+    // Andere ziehen nach: Karten fliegen vom Stapel in ihre Hand
+    for (const p of S.players) {
+      if (p.id === v.pid) continue;
+      const prev = last.hc.get(p.id), d = prev == null ? 0 : p.handCount - prev;
+      if (!instant && !fresh && d > 0 && !(ev?.kind === "pickup" && ev.by === p.id) && S.phase === "playing") {
+        const a = avatars.get(p.id);
+        for (let i = 0; i < Math.min(d, 3) && a; i++) {
+          const cv = new CardVis("ghost", null); scene.add(cv.obj);
+          cv.obj.position.copy(DECK).setY(S.deckCount * CARD_T + 0.05); cv.obj.quaternion.copy(qFlat(0, false));
+          tween(cv.obj, { pos: handPos(a), quat: qYaw(a.g.rotation.y).multiply(qX(-0.3)), scale: 0.35 }, { dur: 0.55, delay: 0.25 + i * 0.09, arc: 0.7, done: () => cv.dispose() });
+        }
+      }
+      last.hc.set(p.id, p.handCount);
+    }
 
     // Verschwindende Karten
     const keepCount = new Map();
@@ -515,7 +634,7 @@ export function createTable3D(host, api) {
         if (cv.card) cv.lit.emissive.set("#ff7a1a");
       } else if (cv.where === "pile" && ev?.kind === "pickup" && ev.by !== v.pid && !instant) {
         const a = avatars.get(ev.by);
-        const to = a ? a.group.position.clone().setY(1.2) : w.p;
+        const to = a ? handPos(a) : w.p;
         const i = keepCount.get("pick") ?? 0; keepCount.set("pick", i + 1);
         tween(cv.obj, { pos: to, scale: 0.4 }, { dur: 0.6, delay: i * 0.04, arc: 1, done: () => cv.dispose() });
       } else if ((cv.where === "fan" || cv.where === "down") && !instant) {
@@ -536,13 +655,11 @@ export function createTable3D(host, api) {
         if (!instant && !fresh) {
           if (spec.where === "pile" && ev?.kind === "play" && ev.by !== v.pid) {
             if (ev.src === "down") {
-              const n = S.players.length, m = Math.max(0, S.players.findIndex((p) => p.id === v.pid)), i = S.players.findIndex((p) => p.id === ev.by);
-              const k = (i - m + n) % n, a = seatAngle(k, n);
-              const slot = slotPos(k, a, ev.idx ?? 1).setY(0.02);
-              from = { p: slot, q: qFlat(PI / 2 - a, false), s: 1 };
+              const st = seats.get(ev.by);
+              from = { p: slotOf(st, ev.idx ?? 1).setY(0.02), q: qFlat(st.theta, false), s: st.sc };
             } else {
               const a = avatars.get(ev.by);
-              if (a) from = { p: a.group.position.clone().setY(1.3), q: qYaw(a.group.rotation.y).multiply(qY(PI)), s: 0.55 };
+              if (a) from = { p: handPos(a), q: qYaw(a.g.rotation.y).multiply(qY(PI)), s: 0.5 };
             }
           } else if (spec.where === "pile" && ev?.kind === "play" && ev.by === v.pid && ev.src === "down") {
             from = { p: camera.position.clone().add(new THREE.Vector3(0, -2, -2)), q: qFlat(0, false), s: 1 };
@@ -591,57 +708,17 @@ export function createTable3D(host, api) {
     burnLabel = setTableLabel(burnLabel, S.burnedCount ? `🔥 ${S.burnedCount}` : "", BURN.clone().add(new THREE.Vector3(0, 0.5, 0.7)));
     pileRing.material.opacity = v.canDrop ? 0.8 : 0;
 
-    // Avatare & Namensschilder
-    const n = S.players.length, m = Math.max(0, S.players.findIndex((p) => p.id === v.pid));
-    const seen = new Set();
-    S.players.forEach((p, i) => {
-      if (p.id === v.pid) return;
-      seen.add(p.id);
-      const k = (i - m + n) % n, a = seatAngle(k, n);
-      const av = avatarFor(p, v.color(p.id));
-      av.group.position.copy(onRing(a, R + 1.25));
-      av.group.scale.setScalar(camera.aspect < 1 ? 1.45 : 1);
-      av.group.rotation.y = PI / 2 - a + PI;
-      av.group.visible = !(finale && finale.pid === p.id && finale.hideSeat);
-      av.group.children[0].material.opacity = p.gone ? 0.35 : 1;
-      av.group.children[0].material.transparent = p.gone;
-      const loser = S.phase === "over" && p.place === Math.max(...S.players.map((x) => x.place || 0));
-      const status = p.gone ? "nicht mehr dabei" : p.place ? (loser ? "💩 Shithead" : `fertig · ${p.place}. Platz`) : S.phase === "swap" ? (p.ready ? "bereit ✓" : "tauscht …") : `${p.handCount} ${p.handCount === 1 ? "Karte" : "Karten"}`;
-      const kk = v.kakis(p.name);
-      const key = `${p.name}|${status}|${kk}|${S.current === p.id}|${loser}|${p.online}`;
-      if (av.labelKey !== key) {
-        if (av.label) { av.group.remove(av.label); av.label.material.map.dispose(); av.label.material.dispose(); }
-        av.label = label([`${p.name}${kk ? `  💩${kk}` : ""}`, `${status}${p.online || p.gone ? "" : " · offline"}`], { turn: S.current === p.id, bad: loser });
-        av.label.position.set(0, 0.25, 0.75);
-        av.group.add(av.label);
-        av.labelKey = key;
-      }
-      av.turn = S.current === p.id;
-      // Spieler wird fertig → Konfetti
-      const prevPlace = last.places.get(p.id);
-      if (!instant && !fresh && p.place && !prevPlace && !loser) { burst(av.group.position.clone().setY(2.4), { colors: ["#f2c14e", "#7fd1c7", "#f28c6b", "#b59cf5", "#ffffff"], n: 90, up: 4, gravity: -6, life: 1.6, size: 0.12 }); sfx.ding(); }
-      last.places.set(p.id, p.place);
-    });
-    for (const [id, a] of avatars) if (!seen.has(id)) { scene.remove(a.group); avatars.delete(id); }
-    const meP = S.players.find((p) => p.id === v.pid);
-    if (meP) { if (!instant && !fresh && meP.place && !last.places.get(meP.id) && S.phase !== "over") { burst(camera.position.clone().add(new THREE.Vector3(0, -1.5, -3)), { colors: ["#f2c14e", "#7fd1c7", "#f28c6b", "#b59cf5"], n: 120, up: 4, gravity: -6, life: 1.6 }); sfx.ding(); } last.places.set(meP.id, meP.place); }
-
     // Ereignisse
     if (!instant && !fresh) {
       if (burned) { burst(PILE.clone().setY(0.3), { n: 140, speed: 1.4, up: 3.5, life: 1.3, size: 0.2, gravity: 0.5 }); sfx.burn(); shake = 0.15; }
       if (ev?.kind === "pickup") {
         sfx.womp(); if (ev.by === v.pid) shake = 0.25;
-        // Winter: wer aufnehmen muss, kriegt einen Schneeball ab
-        if (snowman) {
-          const mine = ev.by === v.pid;
-          const av = avatars.get(ev.by);
-          const target = mine ? () => camera.localToWorld(new THREE.Vector3(0, -0.2, -1.2)) : av ? () => av.head.getWorldPosition(new THREE.Vector3()) : null;
-          if (target) snowman.throwAt(target, (at) => {
-            burst(at, { n: 70, colors: ["#ffffff", "#e8f1ff", "#cfe0f5"], speed: 2.2, up: 1.6, life: 0.9, size: 0.12, gravity: -5 });
-            if (mine) { shake = 0.35; api.onSnowball?.(true); } else { av.hitT = clock; api.onSnowball?.(false); }
-          });
-        }
+        emote(ev.by, "ouch", 1.1);
+        for (const [id] of avatars) if (id !== ev.by && Math.random() < 0.6) setTimeout(() => emote(id, "laugh", 1.2), 250 + Math.random() * 400); // Schadenfreude
+        api.onPickup?.(ev);
       }
+      if (ev?.kind === "play" && ev.by !== v.pid) emote(ev.by, "play", 0.6);
+      if (burned && S.last?.by && S.last.by !== v.pid) setTimeout(() => emote(S.last.by, "cheer", 1.2), 300);
     }
 
     // Finale: Toilette
@@ -708,6 +785,11 @@ export function createTable3D(host, api) {
     return toilet;
   }
   function removeToilet() {
+    if (finale?.head && finale.parent) { // Kopf wieder auf die Figur
+      const h = finale.head; finale.parent.add(h); if (!finale.temp) finale.av.g.visible = true; h.position.set(0, 2.95, 0); h.rotation.set(0, 0, 0); h.scale.setScalar(1); h.visible = true;
+      if (finale.av?.tex) finale.av.fm.map = finale.av.tex;
+      if (finale.temp) scene.remove(finale.temp.g);
+    }
     if (!toilet) return;
     scene.remove(toilet.g);
     toilet.g.traverse((o) => { o.geometry?.dispose?.(); });
@@ -720,18 +802,16 @@ export function createTable3D(host, api) {
     sfx.fart(0.1);
     // Kopf des Verlierers
     const isMe = loser.id === v.pid;
-    const av = avatars.get(loser.id);
-    const color = v.color(loser.id);
-    const head = new THREE.Group();
-    const face = new THREE.Mesh(new THREE.CircleGeometry(0.66, 48), new THREE.MeshBasicMaterial({ map: av ? av.face.material.map : headTexture(loser.name, color), side: THREE.DoubleSide }));
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.06, 10, 48), new THREE.MeshStandardMaterial({ color: "#f2c14e", roughness: 0.4, metalness: 0.4 }));
-    head.add(face, ring);
-    if (WINTER) addSantaHat(head);
-    const start = isMe ? camera.position.clone().add(new THREE.Vector3(0, -1.6, -2.2)) : av.head.getWorldPosition(new THREE.Vector3());
-    head.position.copy(start);
+    // Der echte Kopf der Figur fliegt ins Klo (bei mir: ein Kopf mit meinem Gesicht)
+    let av = avatars.get(loser.id), temp = null;
+    if (!av) { temp = makeAvatar(scene, backTex); styleAvatar(temp, { name: loser.name, color: v.color(loser.id), photo: api.photo(loser.name) }); temp.g.visible = false; av = temp; }
+    const head = av.head, parent = head.parent;
+    const start = isMe ? camera.position.clone().add(new THREE.Vector3(0, -1.6, -2.2)) : head.getWorldPosition(new THREE.Vector3());
     scene.add(head);
-    finale = { pid: loser.id, hideSeat: true, head, t0: clock, phase: 0, T, isMe, loser };
-    if (av) av.head.visible = false;
+    head.position.copy(start); head.rotation.set(0, 0, 0); head.scale.setScalar(avScale() * 1.3);
+    av.fm.map = av.texO; // erschrockenes Gesicht
+    finale = { pid: loser.id, hideSeat: true, head, parent, av, temp, t0: clock, phase: 0, T, isMe, loser };
+    if (!temp) av.g.visible = false; // der Rest der Figur verschwindet, nur der Kopf fliegt
   }
   function stepFinale(dt) {
     if (!toilet) return;
@@ -750,7 +830,7 @@ export function createTable3D(host, api) {
       const ang = clock * 14;
       finale.head.position.set(above.x + Math.cos(ang) * r * 0.6, above.y + (bowlPt.y - above.y) * easeOut(k), above.z + Math.sin(ang) * r * 0.6);
       finale.head.rotation.set(-PI / 2 * k, ang, 0);
-      finale.head.scale.setScalar(Math.max(0.01, 1 - k * 0.95));
+      finale.head.scale.setScalar(Math.max(0.01, avScale() * 1.3 * (1 - k * 0.95)));
       if (Math.random() < 0.4) burst(bowlPt.clone().setY(0.9), { n: 6, colors: ["#bfe6ff", "#7fc8e8", "#ffffff"], speed: 0.8, up: 1.5, life: 0.6, size: 0.09, gravity: -4 });
       if (k >= 1) {
         finale.phase = 4; scene.remove(finale.head);
@@ -817,6 +897,8 @@ export function createTable3D(host, api) {
 
   // ---------------------------------------------------------------- Schleife
   let running = true, prevT = performance.now();
+  const tmpV = new THREE.Vector3(), tmpUp = new THREE.Vector3();
+  const hud = { top: 48, rects: [] }; // Bedienelemente, die Namensschilder nicht verdecken dürfen
   const camBase = new THREE.Vector3();
   function frame(now) {
     if (!running) return;
@@ -824,13 +906,46 @@ export function createTable3D(host, api) {
     const dt = Math.min(0.05, (now - prevT) / 1000); prevT = now;
     clock += dt;
     stepTweens(); stepBursts(dt); stepFinale(dt);
+    // Figuren: atmen, blinzeln, schauen zum Spieler am Zug, Gefühlsausbrüche
+    const camPos = camera.position;
     for (const a of avatars.values()) {
-      a.head.lookAt(camera.position);
-      a.ring.material.emissiveIntensity = a.turn ? 0.6 + Math.sin(clock * 5) * 0.4 : 0;
-      a.head.position.y = 1.9 + (a.turn ? Math.sin(clock * 4) * 0.05 : 0);
-      const ht = clock - (a.hitT ?? -9);
-      if (ht < 1) a.head.rotateZ(Math.sin(ht * 26) * 0.45 * (1 - ht));
+      if (!a.g.visible || (finale && finale.head === a.head)) continue;
+      tickAvatar(a, dt, clock, { on: a.turn, active: a.turn ? null : activeAt, cam: camPos });
     }
+    // Namensschilder über den Köpfen – überdecken sich nie und rutschen nicht unter die Bedienelemente (wie bei TrickTrack)
+    const done = hud.rects.slice();
+    const figs = [...avatars.values()].filter((a) => a.g.visible).sort((p, q) => p.g.position.z - q.g.position.z);
+    for (const a of avatars.values()) if (!a.g.visible) a.plate.style.opacity = "0";
+    for (const a of figs) {
+      tmpV.set(0, 4.35, 0).applyMatrix4(a.g.matrixWorld).project(camera);
+      const sx = ((tmpV.x + 1) / 2) * viewW, sy = ((1 - tmpV.y) / 2) * viewH;
+      if (!a.plateW) { a.plateW = a.plate.offsetWidth || 120; a.plateH = a.plate.offsetHeight || 34; }
+      const w = a.plateW, h = a.plateH;
+      const x = Math.max(6, Math.min(viewW - w - 6, sx - w / 2));
+      let y = Math.max(hud.top + 12, sy - h);
+      for (let pass = 0; pass < 3; pass++) for (const r of done) if (x < r.x + r.w + 4 && x + w + 4 > r.x && y < r.y + r.h + 4 && y + h + 4 > r.y) y = r.y + r.h + 4;
+      done.push({ x, y, w, h });
+      a.plate.style.opacity = "1";
+      a.plate.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    }
+    room.step(dt);
+    for (const m of mats.values()) m.material.opacity = m.userData.turn ? 0.42 + 0.16 * Math.sin(clock * 5) : 0.26;
+    // Richtungspfeile
+    dirState.boost = Math.max(0, dirState.boost - dt * 0.7);
+    dirState.phase += dt * (0.28 + dirState.boost * 3) * dirState.dir;
+    chevrons.forEach((m, i) => {
+      m.visible = dirState.on;
+      if (!dirState.on) return;
+      const th = (i / chevrons.length) * PI * 2 + dirState.phase;
+      m.position.set(CHEV_R * Math.cos(th), 0.006, CHEV_R * Math.sin(th));
+      m.rotation.set(-PI / 2, 0, 0);
+      m.quaternion.setFromAxisAngle(tmpUp.set(0, 1, 0), Math.atan2(-dirState.dir * Math.cos(th), -dirState.dir * Math.sin(th))).multiply(qX(-PI / 2));
+      const rel = (((th - dirState.aCur) * dirState.dir) % (PI * 2) + PI * 2) % (PI * 2);
+      const hot = dirState.span > 0 && rel < dirState.span;
+      const pulse = hot ? 0.75 + 0.25 * Math.sin(clock * 6 - rel * 4) : 0.22;
+      m.material.opacity = Math.min(1, pulse + dirState.boost * 0.6);
+      m.scale.setScalar(hot ? 1.9 : 1.4);
+    });
     snowman?.step(dt);
     if (pileRing.material.opacity > 0) pileRing.material.opacity = 0.55 + Math.sin(clock * 5) * 0.25;
     camBase.copy(camera.position);
@@ -849,9 +964,38 @@ export function createTable3D(host, api) {
       if (first) resize();
       layout(S, v, false);
     },
+    // top: Unterkante der oberen Bedienleiste (px), rects: Kästen, die frei bleiben müssen
+    setHud({ top, rects, pad }) {
+      hud.top = top; hud.rects = rects;
+      if (Math.abs(pad - topPad) > 3) { topPad = pad; fitKey = ""; if (last.S) layout(last.S, last.v, true); }
+    },
+    setSideInset(px) { if (Math.abs(px - sideInset) > 4) { sideInset = px; if (last.S) layout(last.S, last.v, true); } },
     setInsets(bottomPx) { if (Math.abs(bottomPx - insetBottom) > 2) { insetBottom = bottomPx; if (last.S) layout(last.S, last.v, true); } },
     setSound(on) { sound.on = on; },
     get finaleRunning() { return !!finale && finale.phase < 5; },
+    get debugFinale() { return finale && { phase: finale.phase, pos: finale.head.position.toArray().map((x) => +x.toFixed(2)), parent: finale.head.parent?.type, vis: finale.head.visible, sc: finale.head.scale.x }; },
+    // Bildschirmpunkt über einem Spieler: x/y = Kopf, top = Oberkante Namensschild (null für mich)
+    anchorOf(id) {
+      const a = avatars.get(id);
+      if (!a || !a.g.visible) return null;
+      const p = a.head.getWorldPosition(new THREE.Vector3()).project(camera);
+      const x = ((p.x + 1) / 2) * viewW, y = ((1 - p.y) / 2) * viewH;
+      const r = a.plate.getBoundingClientRect();
+      return { x, y, top: r ? r.top : y - 60 };
+    },
+    // Winter: der Schneemann wirft auf jemanden
+    throwSnow(id, onHitMe) {
+      if (!snowman || !last.v) return false;
+      const mine = id === last.v.pid;
+      const av = avatars.get(id);
+      const target = mine ? () => camera.localToWorld(new THREE.Vector3(0, -0.2, -1.2)) : av ? () => av.head.getWorldPosition(new THREE.Vector3()) : null;
+      if (!target) return false;
+      snowman.throwAt(target, (at) => {
+        burst(at, { n: 70, colors: ["#ffffff", "#e8f1ff", "#cfe0f5"], speed: 2.2, up: 1.6, life: 0.9, size: 0.12, gravity: -5 });
+        if (mine) { shake = 0.35; onHitMe?.(true); } else { emote(id, "soak", 1.3); onHitMe?.(false); }
+      });
+      return true;
+    },
     // Bildschirmposition einer Karte (für Tests): kind = hand | up | down | pile
     screenOf(kind, id) {
       const o = kind === "pile" ? pileHit : pickables.find((x) => x.userData.pick?.kind === kind && (x.userData.pick.id === id || x.userData.pick.idx === id));
@@ -862,6 +1006,14 @@ export function createTable3D(host, api) {
     show(on) { host.style.display = on ? "block" : "none"; if (on) resize(); },
     destroy() { running = false; window.removeEventListener("resize", onResize); renderer.dispose(); host.innerHTML = ""; },
   };
+}
+
+export function nextAfter(S, id) {
+  const n = S.players.length, i = S.players.findIndex((p) => p.id === id);
+  if (i < 0) return null;
+  const dir = S.dir === -1 ? -1 : 1;
+  for (let k = 1; k <= n; k++) { const p = S.players[(((i + k * dir) % n) + n) % n]; if (!p.out && !p.gone) return p.id; }
+  return id;
 }
 
 export function webglOK() {
