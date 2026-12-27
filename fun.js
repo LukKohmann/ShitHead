@@ -1,5 +1,5 @@
 // Kacki Royal – Spaß-Effekte: Aufnehm-Gags, Schnellchat-Blasen, Richtungswechsel. Nur DOM + WebAudio, für 2D und 3D.
-import { CHAT, CHAT_BY_ID } from "./chat.js";
+import { CHAT, CHAT_BY_ID, chatText, UI_TEXT } from "./chat.js";
 
 const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
 const CSS = `
@@ -27,6 +27,7 @@ const CSS = `
 .chat-emo { font-size: 50px; line-height: 1; filter: drop-shadow(0 6px 8px rgba(0,0,0,.4)); }
 .chat-bub { max-width: 230px; padding: 8px 13px 9px; border-radius: 16px; background: #fbf7ef; color: #1d1220; font: 700 14px/1.3 system-ui, sans-serif; text-align: center;
   box-shadow: 0 10px 22px rgba(0,0,0,.4); white-space: normal; width: max-content; }
+.chat-bub.long { max-width: 280px; }
 .chat-bub b { display: block; font-size: 11px; font-weight: 800; color: #8a5a73; margin-bottom: 1px; }
 .chat-bub::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 14px; height: 14px; background: #fbf7ef; transform: translateX(-50%) rotate(45deg); border-radius: 2px; }
 .chat-bub.below::after { bottom: auto; top: -7px; }
@@ -191,28 +192,36 @@ function cry(x, y, s, sound) {
 
 // ------------------------------------------------------------------ Schnellchat-Blasen
 // x, y: Ankerpunkt (über dem Kopf / Platz). up: Blase nach oben statt nach unten öffnen.
-export function chatBubble(id, { x, y, name = "", sound = true, below = false, side = false } = {}) {
-  const item = CHAT_BY_ID.get(id);
-  if (!item) return;
-  if (item.e) {
+// msg: { id } (Schnellchat, in der Sprache von nat) oder { text } (frei geschrieben)
+export function chatBubble(msg, { x, y, name = "", sound = true, below = false, side = false, nat = "de" } = {}) {
+  const item = msg.id ? CHAT_BY_ID.get(msg.id) : null;
+  const text = item ? chatText(item, nat) : String(msg.text ?? "");
+  if (!text) return;
+  if (item?.e) {
     const e = el("chat-emo", item.e, { left: px(x), top: px(y) });
     e.animate([{ transform: "translate(-50%,-50%) scale(0)", opacity: 0 }, { transform: "translate(-50%,-80%) scale(1.35)", opacity: 1, offset: 0.15 }, { transform: "translate(-50%,-90%) scale(1)", opacity: 1, offset: 0.3 },
       { transform: "translate(-50%,-150%) scale(1)", opacity: 1, offset: 0.85 }, { transform: "translate(-50%,-190%) scale(.8)", opacity: 0 }], { duration: 2600, easing: "ease-out" }).onfinish = () => e.remove();
   } else {
-    const b = el(`chat-bub ${below ? "below" : ""} ${side ? "side" : ""}`, `${name ? `<b>${esc(name)}</b>` : ""}${esc(item.t)}`, { left: px(Math.max(90, Math.min(innerWidth - 90, x))), top: px(y) });
-    b.animate([{ transform: `translate(-50%, ${below ? "0" : "-100%"}) scale(.5)`, opacity: 0 }, { transform: `translate(-50%, ${below ? "0" : "-100%"}) scale(1.06)`, opacity: 1, offset: 0.08 },
-      { transform: `translate(-50%, ${below ? "0" : "-100%"}) scale(1)`, opacity: 1, offset: 0.14 }, { transform: `translate(-50%, ${below ? "0" : "-100%"}) scale(1)`, opacity: 1, offset: 0.88 }, { transform: `translate(-50%, ${below ? "8px" : "calc(-100% - 8px)"})`, opacity: 0 }],
-    { duration: 3200, easing: "ease-out" }).onfinish = () => b.remove();
+    const long = text.length > 40;
+    const b = el(`chat-bub ${below ? "below" : ""} ${side ? "side" : ""} ${long ? "long" : ""}`, `${name ? `<b>${esc(name)}</b>` : ""}${esc(text)}`, { left: px(Math.max(110, Math.min(innerWidth - 110, x))), top: px(y) });
+    b.animate([{ transform: `translate(-50%, ${below ? "0" : "-100%"}) scale(.5)`, opacity: 0 }, { transform: `translate(-50%, ${below ? "0" : "-100%"}) scale(1.06)`, opacity: 1, offset: 0.06 },
+      { transform: `translate(-50%, ${below ? "0" : "-100%"}) scale(1)`, opacity: 1, offset: 0.1 }, { transform: `translate(-50%, ${below ? "0" : "-100%"}) scale(1)`, opacity: 1, offset: 0.9 }, { transform: `translate(-50%, ${below ? "8px" : "calc(-100% - 8px)"})`, opacity: 0 }],
+    { duration: long ? 5200 : 3400, easing: "ease-out" }).onfinish = () => b.remove();
   }
   if (sound) SFX.pop();
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// Auswahl-Panel fürs Schnellchat (HTML)
-export function chatPanelHTML() {
-  return `<div class="chatpanel" role="dialog" aria-label="Schnellchat">
+// Chat-Panel: Verlauf, Schreibfeld, Smileys und Sprüche in der eigenen Sprache
+// log: [{ name, nat, text?, id?, me }]
+export function chatPanelHTML({ nat = "de", log = [], draft = "" } = {}) {
+  const T = UI_TEXT[nat] ?? UI_TEXT.de;
+  const line = (m) => `<div class="cl ${m.me ? "me" : ""}"><b>${esc(m.name)}</b> ${esc(m.id ? chatText(CHAT_BY_ID.get(m.id) ?? {}, m.nat) : m.text)}</div>`;
+  return `<div class="chatpanel" role="dialog" aria-label="Chat">
+    <div class="clog" aria-live="polite">${log.length ? log.slice(-30).map(line).join("") : `<div class="cl empty">${esc(T.empty)}</div>`}</div>
+    <form class="cform" data-form="chat" autocomplete="off"><input name="chattext" maxlength="140" placeholder="${esc(T.ph)}" value="${esc(draft)}" enterkeyhint="send" autocomplete="off"><button class="btn mini" type="submit">${esc(T.send)}</button></form>
     <div class="emos">${CHAT.filter((c) => c.e).map((c) => `<button type="button" data-act="chat" data-id="${c.id}" aria-label="${c.e}">${c.e}</button>`).join("")}</div>
-    <div class="lines">${CHAT.filter((c) => c.t).map((c) => `<button type="button" data-act="chat" data-id="${c.id}">${esc(c.t)}</button>`).join("")}</div>
+    <div class="lines">${CHAT.filter((c) => c.t).map((c) => `<button type="button" data-act="chat" data-id="${c.id}">${esc(chatText(c, nat))}</button>`).join("")}</div>
   </div>`;
 }
 

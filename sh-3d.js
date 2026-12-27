@@ -19,6 +19,7 @@ const CARD_T = 0.006;              // „Dicke“ für Stapelhöhen
 const CHEV_R = 3.3;                // Richtungspfeile im Messingring um die Mitte
 const ROW_IN = 1.0;                // Abstand der Kartenreihe vom Brettrand
 const PI = Math.PI;
+const NAT_FLAG = { it: "🇮🇹", at: "🇦🇹", de: "🇩🇪" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -293,7 +294,8 @@ export function createTable3D(host, api) {
       if (WINTER) addSantaHat(a.head).scale.setScalar(1.5);
       avatars.set(p.id, a);
     }
-    styleAvatar(a, { name: p.name, color, photo: api.photo(p.name) });
+    styleAvatar(a, { name: p.name, color, photo: api.photo(p.name), nat: p.nat ?? null });
+    a.g.userData.pick = { kind: "avatar", id: p.id };
     a.name = p.name;
     return a;
   }
@@ -551,12 +553,12 @@ export function createTable3D(host, api) {
       const status = p.gone ? "nicht mehr dabei" : p.place ? (loser ? "💩 Shithead" : `fertig · ${p.place}. Platz`) : S.phase === "swap" ? (p.ready ? "bereit ✓" : "tauscht …") : `${p.handCount} ${p.handCount === 1 ? "Karte" : "Karten"}`;
       const kk = v.kakis(p.name);
       const turn = S.current === p.id, next = S.phase === "playing" && nextId === p.id && !turn;
-      const key = `${p.name}|${status}|${kk}|${turn}|${next}|${loser}|${p.online}|${S.dir}|${i}|${v.color(p.id)}`;
+      const key = `${p.name}|${status}|${kk}|${turn}|${next}|${loser}|${p.online}|${S.dir}|${i}|${v.color(p.id)}|${p.nat}`;
       if (av.plateKey !== key) {
         av.plate.className = `pc3d ${turn ? "on" : ""} ${next ? "nx" : ""} ${loser ? "bad" : ""} ${p.gone ? "gone" : ""} ${!p.online && !p.gone ? "off" : ""}`;
         av.plate.style.setProperty("--c", v.color(p.id));
         av.plate.dataset.next = `${S.dir === -1 ? "↺" : "↻"} NÄCHSTER`;
-        av.plate.innerHTML = `<span class="dot">${i + 1}</span><span class="nm">${esc(p.name)}<small>${esc(status)}${!p.online && !p.gone ? " · offline" : ""}</small></span>${kk ? `<span class="kk">💩${kk}</span>` : ""}`;
+        av.plate.innerHTML = `<span class="dot">${i + 1}</span><span class="nm">${p.nat ? `<i class="flag">${NAT_FLAG[p.nat]}</i>` : ""}${esc(p.name)}<small>${esc(status)}${!p.online && !p.gone ? " · offline" : ""}</small></span>${kk ? `<span class="kk">💩${kk}</span>` : ""}`;
         av.plateKey = key; av.plateW = 0;
       }
       av.turn = turn;
@@ -572,6 +574,36 @@ export function createTable3D(host, api) {
     activeAt = S.current === v.pid ? new THREE.Vector3(0, 0, HT + 2) : avatars.get(S.current)?.g.position ?? null;
   }
   let activeAt = null;
+  // Schneebälle zwischen Spielern: von der rechten Hand (bei mir: von unten) zum Kopf (bei mir: ins Gesicht)
+  const balls = [];
+  const ballMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1, emissive: "#dfeaff", emissiveIntensity: 0.45 });
+  const ballGeo = new THREE.SphereGeometry(0.17, 16, 12);
+  function throwSnowball(fromId, toId, onHitMe) {
+    const me = last.v?.pid;
+    const fa = avatars.get(fromId), ta = avatars.get(toId);
+    if (fromId !== me && !fa) return;
+    if (toId !== me && !ta) return;
+    if (fa) emoteFig(fa, "play", 0.55, clock);
+    const from = fromId === me ? () => camera.localToWorld(new THREE.Vector3(0.6, -1.2, -2.2)) : () => fa.armR.localToWorld(new THREE.Vector3(0, -1.5, 0.2));
+    const to = toId === me ? () => camera.localToWorld(new THREE.Vector3(0, -0.15, -1.1)) : () => ta.head.getWorldPosition(new THREE.Vector3());
+    setTimeout(() => {
+      const m = new THREE.Mesh(ballGeo, ballMat); m.castShadow = true; scene.add(m);
+      const p0 = from(); m.position.copy(p0);
+      balls.push({ m, p0, to, t0: clock, dur: 0.7, toId, me, onHitMe });
+      sfx.flick();
+    }, fa ? 180 : 0);
+  }
+  function stepBalls() {
+    for (let i = balls.length - 1; i >= 0; i--) {
+      const b = balls[i], t = Math.min(1, (clock - b.t0) / b.dur), p1 = b.to();
+      b.m.position.lerpVectors(b.p0, p1, t); b.m.position.y += Math.sin(PI * t) * 1.4; b.m.rotation.x += 0.3;
+      if (t < 1) continue;
+      scene.remove(b.m); balls.splice(i, 1);
+      burst(p1, { n: 60, colors: ["#ffffff", "#e8f1ff", "#cfe0f5"], speed: 2, up: 1.4, life: 0.8, size: 0.11, gravity: -5 });
+      if (b.toId === b.me) { shake = 0.3; b.onHitMe?.(); }
+      else emote(b.toId, "soak", 1.2);
+    }
+  }
   // Farbige Unterlage unter den drei Tischkarten jedes Spielers – man sieht sofort, welche Karten wem gehören
   const matGeo = (() => { const w = 2 * 1.02 + W + 0.34, h = H + 0.5, r = 0.22, x = -w / 2, y = -h / 2, sh = new THREE.Shape();
     sh.moveTo(x + r, y); sh.lineTo(x + w - r, y); sh.quadraticCurveTo(x + w, y, x + w, y + r); sh.lineTo(x + w, y + h - r); sh.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
@@ -732,6 +764,7 @@ export function createTable3D(host, api) {
 
     pickables = [...vis.values()].filter((c) => c.obj.userData.pick).map((c) => c.obj);
     pickables.push(pileHit);
+    if (api.snowOn?.()) for (const a of avatars.values()) if (a.g.visible) pickables.push(a.g); // antippen = Schneeball werfen
   }
 
   // ---------------------------------------------------------------- Toiletten-Finale
@@ -929,6 +962,7 @@ export function createTable3D(host, api) {
       a.plate.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     }
     room.step(dt);
+    stepBalls();
     for (const m of mats.values()) m.material.opacity = m.userData.turn ? 0.42 + 0.16 * Math.sin(clock * 5) : 0.26;
     // Richtungspfeile
     dirState.boost = Math.max(0, dirState.boost - dt * 0.7);
@@ -973,6 +1007,8 @@ export function createTable3D(host, api) {
     setInsets(bottomPx) { if (Math.abs(bottomPx - insetBottom) > 2) { insetBottom = bottomPx; if (last.S) layout(last.S, last.v, true); } },
     setSound(on) { sound.on = on; },
     get finaleRunning() { return !!finale && finale.phase < 5; },
+    throwSnowball,
+    emote(id, kind, d) { emote(id, kind, d); },
     get debugFinale() { return finale && { phase: finale.phase, pos: finale.head.position.toArray().map((x) => +x.toFixed(2)), parent: finale.head.parent?.type, vis: finale.head.visible, sc: finale.head.scale.x }; },
     // Bildschirmpunkt über einem Spieler: x/y = Kopf, top = Oberkante Namensschild (null für mich)
     anchorOf(id) {

@@ -160,7 +160,7 @@ export function startRound(s, by) {
     p.down = s.deck.splice(0, RULES.TABLE);
     p.up = s.deck.splice(0, RULES.TABLE);
     p.hand = s.deck.splice(0, RULES.HAND);
-    p.ready = false; p.out = false; p.place = null;
+    p.ready = false; p.out = false; p.place = null; p.nat = null; // Land wird jede Runde neu gewählt
   }
   s.pile = []; s.burned = []; s.order = []; s.last = null; s.dir = 1;
   if (!s.settings) s.settings = defaultSettings();
@@ -196,10 +196,21 @@ export function swapCards(s, pid, handId, upId) {
   [p.hand[hi], p.up[ui]] = [p.up[ui], p.hand[hi]];
 }
 
+// Land für diese Runde: bestimmt Aussehen der Figur und Sprache der Schnellchats
+export const NATS = ["it", "at", "de"];
+export function setNat(s, pid, nat) {
+  const p = P(s, pid);
+  if (!p || p.gone) fail("Du spielst nicht mit.");
+  if (!NATS.includes(nat)) fail("Unbekanntes Land.");
+  if (s.phase === "playing") fail("Das Land wählt man vor der Runde.");
+  p.nat = nat;
+}
+
 export function setReady(s, pid, ready = true) {
   if (s.phase !== "swap") fail("Gerade gibt es nichts vorzubereiten.");
   const p = P(s, pid);
   if (!p || p.gone) fail("Du spielst nicht mit.");
+  if (ready && !p.nat) fail("Wähl zuerst dein Land: Italien, Österreich oder Deutschland.");
   p.ready = !!ready;
   if (p.ready) log(s, `${p.name} ist bereit.`);
   maybeStart(s);
@@ -372,7 +383,7 @@ export function viewFor(s, pid, online = new Set()) {
     settings: s.settings ?? defaultSettings(), dir: s.dir ?? 1,
     players: s.players.map((p) => ({
       id: p.id, name: p.name, online: online.has(p.id), gone: p.gone, out: p.out, place: p.place,
-      ready: p.ready, shitheads: p.shitheads, handCount: p.hand.length,
+      ready: p.ready, shitheads: p.shitheads, handCount: p.hand.length, nat: p.nat ?? null,
       up: p.up.map((c) => c ?? null),
       down: p.down.map((c) => (c ? (s.phase === "over" ? c : true) : null)),
       hand: s.phase === "over" ? p.hand : undefined,

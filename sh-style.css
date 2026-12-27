@@ -460,3 +460,27 @@ body.is3d .hud-status { background: rgba(40, 25, 14, .86); border: 1px solid rgb
 body.is3d .hud-status.mine { border-color: #e3b565; box-shadow: 0 0 0 1px #e3b565, 0 0 24px -4px #e3b565; }
 body.is3d .hud-bottom .btn.gold { background: linear-gradient(180deg, #f3d08a, #c8923c); border-color: #ffe2a6; color: #2a1706; }
 body.is3d .chatpanel { background: rgba(40, 25, 14, .96); border-color: rgba(185, 138, 74, .5); }
+
+/* ---------- Chat: Verlauf und Schreibfeld ---------- */
+.chatpanel .clog { max-height: 150px; overflow-y: auto; display: grid; gap: 3px; padding: 6px 8px; border-radius: 12px; background: rgba(0, 0, 0, .25); font-size: 13px; line-height: 1.3; overscroll-behavior: contain; }
+.chatpanel .cl b { color: #f3d08a; }
+.chatpanel .cl.me b { color: #7fd1c7; }
+.chatpanel .cl.empty { color: var(--muted); font-size: 12px; }
+.chatpanel .cform { display: flex; gap: 6px; }
+.chatpanel .cform input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 999px; border: 1px solid rgba(251, 247, 239, .2); background: rgba(251, 247, 239, .95); color: var(--ink); font: 600 16px/1.2 inherit; }
+.chatpanel .cform .btn { flex: none; }
+
+/* ---------- Land wählen (vor jeder Runde) ---------- */
+.natpick { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; pointer-events: auto; }
+.natpick .natq { width: 100%; text-align: center; font-weight: 800; font-size: 14px; color: #fff6e2; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+.natbtn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 7px 8px; border-radius: 999px; border: 1px solid rgba(185, 138, 74, .6);
+  background: linear-gradient(180deg, #5b3a1e, #3a2311); color: #fff6e2; font: 700 14px/1 inherit; box-shadow: 0 3px 10px rgba(0, 0, 0, .35); }
+.natbtn span { font-size: 22px; line-height: 1; }
+.natbtn.on { background: linear-gradient(180deg, #f3d08a, #c8923c); color: #2a1706; border-color: #ffe2a6; }
+.natpick:not(.done) .natbtn { animation: natPulse 1.6s ease-in-out infinite; }
+@keyframes natPulse { 50% { box-shadow: 0 0 0 3px rgba(243, 208, 138, .45), 0 3px 10px rgba(0, 0, 0, .35); } }
+.natpick.done .natbtn { padding: 5px 9px 5px 6px; font-size: 12px; }
+.natpick.done .natbtn span { font-size: 17px; }
+.btn[disabled] { opacity: .45; pointer-events: none; }
+.pc3d .flag { font-style: normal; margin-right: 4px; }
+.who[data-act="throw"] { cursor: crosshair; }

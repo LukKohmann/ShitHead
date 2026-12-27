@@ -3,6 +3,7 @@ import { cardFaceSVG } from "./sh-cardart.js";
 import { photoFor, sharedName, setSharedName, takePendingAuth } from "./account.js";
 import { winterOn, startSnow, screenSplat, throwBall, sounds } from "./winter.js";
 import { gagFor, playGag, chatBubble, chatPanelHTML, directionFlash } from "./fun.js";
+import { NAT_INFO } from "./chat.js";
 
 // ------------------------------------------------------------------ Grundlagen
 const $app = document.getElementById("app");
@@ -58,7 +59,9 @@ function connect() {
     }
     else if (m.type === "replaced") { toast(m.msg, "error"); goHome(); }
     else if (m.type === "boards") { ui.sheet = { type: "boards", groups: m.groups }; render(); }
-    else if (m.type === "chat") showChat(m.pid, m.id);
+    else if (m.type === "chat") onChat(m);
+    else if (m.type === "chatlog") { chatLog.length = 0; for (const x of m.list ?? []) logChat(x); if (ui.chatOpen) render(); }
+    else if (m.type === "throw") onThrow(m.from, m.to);
   };
   ws.onclose = () => { wsOpen = false; if (!room) return; render(); setTimeout(connect, Math.min(8000, 800 * 2 ** retry++)); };
 }
@@ -82,6 +85,7 @@ function onState(st) {
   for (const id of [...ui.sel]) if (!ids.has(id)) ui.sel.delete(id);
   if (st.phase !== "swap") ui.swapPick = null;
   if (prev && st.current === pid && prev.current !== pid) navigator.vibrate?.(60);
+  if (snowOn && st.phase === "playing" && prev?.phase !== "playing" && !store.get("sh_snowtip")) { store.set("sh_snowtip", "1"); setTimeout(() => toast("Tipp: Tipp auf einen Mitspieler, um ihn mit einem Schneeball abzuwerfen ❄️ (abschaltbar im Menü)"), 1500); }
   if (prev?.phase === "playing" && st.phase === "playing" && (prev.dir ?? 1) !== (st.dir ?? 1)) setTimeout(() => directionFlash(st.dir, soundOn), 350);
   render();
 }
@@ -162,6 +166,7 @@ function avatar(id, name) {
 // ------------------------------------------------------------------ 3D-Ansicht (Ich-Perspektive)
 const glOK = (() => { try { const c = document.createElement("canvas"); return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl"))); } catch { return false; } })();
 let view3d = glOK && store.get("sh_view") !== "2d";
+let snowOn = store.get("sh_snowballs") !== "0";
 let soundOn = store.get("sh_sound") !== "0";
 let scene3d = null, scene3dLoading = null;
 // Winter-Special (24.–27.12.): leiser Schneefall über dem Tisch
@@ -174,7 +179,7 @@ function ensureScene() {
   const fonts = Promise.race([Promise.all(["800 40px Cinzel", "700 13px 'Exo 2'"].map((f) => document.fonts?.load(f))).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
   scene3dLoading = fonts.then(() => import("./sh-3d.js")).then((m) => {
     scene3d = m.createTable3D(stage, { face: cardFaceSVG, photo: photoFor, onPick: on3dPick, onSwipe: on3dSwipe,
-      onPickup: (ev) => pickupGag(ev) });
+      onPickup: (ev) => pickupGag(ev), snowOn: () => snowOn });
     scene3d.setSound(soundOn);
     window.__sh3d = scene3d; // für Tests
     window.__playable = () => [...view3dState().playable];
@@ -196,6 +201,7 @@ function view3dState() {
 }
 function on3dPick(pick) {
   if (!S) return;
+  if (pick.kind === "avatar") { throwAt(pick.id); return; }
   if (S.phase === "swap") {
     if (pick.kind === "hand" || pick.kind === "up") swapTap(pick.kind, pick.id);
     render(); return;
@@ -244,11 +250,48 @@ function pickupGag(ev) {
   }, mine ? 250 : 450);
 }
 let chatT = 0;
-function sendChat(id) {
+function sendChat(data) {
   const t = Date.now();
-  if (t - chatT < 1300) return toast("Nicht so schnell 😄");
+  if (t - chatT < 1300) { toast("Nicht so schnell 😄"); return false; }
   chatT = t;
-  send("chat", { id });
+  send("chat", data);
+  return true;
+}
+// Verlauf (nur im Speicher; beim Beitreten schickt der Server die letzten geschriebenen Nachrichten)
+const chatLog = [];
+const myNat = () => me()?.nat ?? "de";
+function logChat(m) {
+  const p = S?.players.find((x) => x.id === m.pid);
+  chatLog.push({ name: m.pid === pid ? "Du" : p?.name ?? "?", nat: p?.nat ?? "de", id: m.id, text: m.text, me: m.pid === pid });
+  if (chatLog.length > 60) chatLog.shift();
+}
+function onChat(m) {
+  logChat(m);
+  if (ui.chatOpen) { render(); const l = $app.querySelector(".clog"); if (l) l.scrollTop = l.scrollHeight; }
+  showChat(m.pid, m.id ? { id: m.id } : { text: m.text });
+  if (in3d() && m.pid !== pid) scene3d?.emote?.(m.pid, m.id === "e1" || m.id === "e8" ? "laugh" : "talk", 1.4);
+}
+// Schneebälle: Figur antippen (3D) oder Platz antippen (2D). Im Menü abschaltbar.
+let throwT = 0;
+function throwAt(id) {
+  if (!snowOn || id === pid || !S || S.phase === "lobby") return;
+  const t = Date.now();
+  if (t - throwT < 900) return;
+  throwT = t;
+  send("throw", { to: id });
+}
+function onThrow(from, to) {
+  if (!snowOn || !S) return;
+  const hitMe = () => screenSplat({ sound: soundOn });
+  if (in3d() && scene3d) {
+    if (soundOn) sounds.whoosh();
+    scene3d.throwSnowball(from, to, hitMe);
+    if (soundOn && to !== pid) setTimeout(() => sounds.splat(), 850);
+    return;
+  }
+  const fromA = from === pid ? { x: innerWidth / 2, y: innerHeight + 30 } : anchor2d(from);
+  if (to === pid) throwBall(innerWidth / 2, innerHeight * 0.45, { from: fromA ?? undefined, sound: soundOn, size: Math.min(innerWidth, innerHeight) * 0.5, text: "PLATSCH!" });
+  else { const a = anchor2d(to); if (a) throwBall(a.x, a.y, { from: fromA ?? undefined, sound: soundOn, size: 80 }); }
 }
 function showChat(id, item) {
   const p = S?.players.find((x) => x.id === id);
@@ -256,18 +299,26 @@ function showChat(id, item) {
   if (id === pid) {
     const hb = $app.querySelector(in3d() ? ".hud-bottom" : ".seat.me .hand") ?? $app.querySelector(".seat.me");
     const r = hb?.getBoundingClientRect();
-    chatBubble(item, { x: innerWidth / 2, y: r ? r.top - 8 : innerHeight * 0.7, name: "Du", sound: soundOn });
+    chatBubble(item, { x: innerWidth / 2, y: r ? r.top - 8 : innerHeight * 0.7, name: "Du", sound: soundOn, nat: myNat() });
     return;
   }
   const a = in3d() ? scene3d?.anchorOf(id) : anchor2d(id);
   if (!a) return;
   // Ganz oben ist kein Platz über dem Schild → Blase seitlich daneben, Richtung Bildmitte
-  if (a.top < 110) chatBubble(item, { x: a.x + (a.x < innerWidth / 2 ? 165 : -165), y: Math.max(8, a.top), name: p.name, sound: soundOn, below: true, side: true });
-  else chatBubble(item, { x: a.x, y: a.top - 6, name: p.name, sound: soundOn });
+  const nat = p.nat ?? "de";
+  if (a.top < 110) chatBubble(item, { x: a.x + (a.x < innerWidth / 2 ? 165 : -165), y: Math.max(8, a.top), name: p.name, sound: soundOn, below: true, side: true, nat });
+  else chatBubble(item, { x: a.x, y: a.top - 6, name: p.name, sound: soundOn, nat });
 }
 const chatOK = () => !!me() && S && S.phase !== "lobby";
 const chatBtn = () => (chatOK() ? `<button class="btn mini icon chatbtn ${ui.chatOpen ? "on" : ""}" data-act="chatToggle" aria-label="Schnellchat" aria-expanded="${!!ui.chatOpen}">💬</button>` : "");
-const chatPanel = () => (ui.chatOpen && chatOK() ? chatPanelHTML() : "");
+const chatPanel = () => (ui.chatOpen && chatOK() ? chatPanelHTML({ nat: myNat(), log: chatLog, draft: ui.chatDraft ?? "" }) : "");
+// Land wählen – vor jeder Runde, bevor man „Bereit“ drücken kann
+const natPickHTML = () => {
+  const mine = me();
+  if (!mine || S.phase !== "swap" || mine.gone || mine.ready) return "";
+  return `<div class="natpick ${mine.nat ? "done" : ""}">${mine.nat ? "" : `<span class="natq">Für wen spielst du diese Runde?</span>`}
+    ${Object.entries(NAT_INFO).map(([k, n]) => `<button class="natbtn ${mine.nat === k ? "on" : ""}" data-act="nat" data-nat="${k}" aria-pressed="${mine.nat === k}"><span>${n.flag}</span>${n.name}</button>`).join("")}</div>`;
+};
 const nextLine = () => {
   if (S?.phase !== "playing") return "";
   const nx = nextAfter(S.current);
@@ -512,7 +563,7 @@ function seatHTML(p, pos) {
     ? `<div class="ohand open">${p.hand.slice().sort(byRank).map((c) => face(c, "mini")).join("")}</div>`
     : `<div class="ohand"><span class="fan">${backs}</span><b>${p.handCount}</b></div>`;
   return `<section class="seat ${pos} ${isTurn ? "turn" : ""} ${isNext ? "next" : ""} ${p.out ? "out" : ""} ${p.gone ? "gone" : ""}" data-seat="${p.id}">
-    <div class="who" data-pid="${p.id}">${avatar(p.id, p.name)}<span class="nm">${esc(p.name)}</span>
+    <div class="who" data-pid="${p.id}" ${snowOn && p.id !== pid ? `data-act="throw" data-id="${p.id}" title="Schneeball werfen"` : ""}>${avatar(p.id, p.name)}<span class="nm">${p.nat ? `${NAT_INFO[p.nat].flag} ` : ""}${esc(p.name)}</span>
       ${kakiOf(p.name) ? `<span class="sh" title="Kakis in dieser Besetzung">💩${kakiOf(p.name)}</span>` : ""}${p.online ? "" : `<span class="dot off" title="offline"></span>`}${tags}</div>
     <div class="area">${hand}<div class="tcards">${tableCards(p, false)}</div></div>
   </section>`;
@@ -556,7 +607,7 @@ function actionsHTML() {
   let actions = "";
   if (S.phase === "swap" && mine && !mine.gone) actions += mine.ready
     ? `<button class="btn ghost" data-act="unready">Doch noch tauschen</button>`
-    : `<button class="btn gold" data-act="ready">Bereit</button>`;
+    : `${natPickHTML()}<button class="btn gold" data-act="ready" ${mine.nat ? "" : "disabled"}>Bereit</button>`;
   if (myTurn()) {
     if (selTypes.length) actions += `<button class="btn gold" data-act="play">${selTypes.length > 1 ? `${selTypes.length}× ` : ""}${esc(rankName(selTypes[0].r))} legen</button>
       <button class="btn ghost mini" data-act="clearSel">Abwählen</button>`;
@@ -760,6 +811,7 @@ function menuSheet() {
     <button class="btn gold block" data-act="share">Einladungslink teilen</button>
     ${me() ? `<button class="btn ghost block" data-act="boards">Bestenliste</button>` : ""}
     <button class="btn ghost block" data-act="settings">${isHost() && (S.phase === "lobby" || S.phase === "over") ? "Sonderkarten einstellen" : "Sonderkarten ansehen"}</button>
+    <button class="btn ghost block" data-act="snowToggle">Schneebälle: ${snowOn ? "an ❄️ – ausschalten" : "aus – einschalten"}</button>
     ${glOK ? `<button class="btn ghost block" data-act="view3d">${view3d ? "Zur 2D-Ansicht wechseln" : "Zur 3D-Ansicht wechseln (Ich-Perspektive)"}</button>` : ""}
     ${isHost() ? `<button class="btn ghost block" data-act="lobbyconfirm">Spiel beenden &amp; zur Lobby</button>` : ""}
     <button class="btn ghost block" data-act="exit">Zur Startseite</button>
@@ -800,6 +852,12 @@ window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTi
 $app.addEventListener("submit", (e) => {
   e.preventDefault();
   const f = e.target;
+  if (f.dataset.form === "chat") {
+    const inp = f.querySelector("input");
+    const text = inp.value.trim();
+    if (text && sendChat({ text })) { inp.value = ""; ui.chatDraft = ""; ui.f.chattext = ""; }
+    return;
+  }
   const data = new FormData(f);
   const name = cleanName(data.get("name"));
   const pin = String(data.get("pin") || "").trim();
@@ -837,6 +895,7 @@ $app.addEventListener("input", (e) => {
   if (!el.name || !el.closest("form")) return;
   if (el.classList.contains("pin")) { el.value = el.value.replace(/\D/g, "").slice(0, 4); }
   ui.f[el.name] = el.value;
+  if (el.name === "chattext") { ui.chatDraft = el.value; return; }
   if (el.name === "name") {
     ui.authErr = null;
     clearTimeout(lookupT);
@@ -917,8 +976,11 @@ $app.addEventListener("click", async (e) => {
     case "swapHand": case "swapUp": swapTap(act === "swapHand" ? "hand" : "up", Number(el.dataset.id)); break;
     case "pickCard": if (tapCard(Number(el.dataset.id)) === false) return; break;
     case "view3d": view3d = !view3d; store.set("sh_view", view3d ? "3d" : "2d"); ui.sheet = null; break;
-    case "chatToggle": ui.chatOpen = !ui.chatOpen; break;
-    case "chat": ui.chatOpen = false; sendChat(el.dataset.id); break;
+    case "chatToggle": ui.chatOpen = !ui.chatOpen; if (ui.chatOpen) requestAnimationFrame(() => { const l = $app.querySelector(".clog"); if (l) l.scrollTop = l.scrollHeight; }); break;
+    case "chat": ui.chatOpen = false; sendChat({ id: el.dataset.id }); break;
+    case "nat": send("nat", { nat: el.dataset.nat }); return;
+    case "throw": throwAt(el.dataset.id); return;
+    case "snowToggle": snowOn = !snowOn; store.set("sh_snowballs", snowOn ? "1" : "0"); ui.sheet = null; toast(snowOn ? "Schneebälle an – tipp auf einen Mitspieler ❄️" : "Schneebälle aus."); break;
     case "sound": soundOn = !soundOn; store.set("sh_sound", soundOn ? "1" : "0"); scene3d?.setSound(soundOn); break;
     case "clearSel": ui.sel.clear(); break;
     case "autosort": ui.custom = false; toast("Karten wieder automatisch sortiert."); break;

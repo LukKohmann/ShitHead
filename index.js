@@ -259,6 +259,7 @@ const ADAPTERS = {
         case "rules": SH.setRules(s, pid, msg.settings); break;
         case "swap": SH.swapCards(s, pid, Number(msg.hand), Number(msg.up)); break;
         case "ready": SH.setReady(s, pid, msg.ready !== false); break;
+        case "nat": SH.setNat(s, pid, String(msg.nat)); break;
         case "play": SH.play(s, pid, Array.isArray(msg.ids) ? msg.ids.map(Number) : []); break;
         case "playDown": SH.playDown(s, pid, Number(msg.idx)); break;
         case "pickUp": SH.pickUp(s, pid); break;
@@ -397,6 +398,7 @@ class TableBase extends DurableObject {
       this.send(ws, { type: "error", msg: "Das Spiel läuft schon – du schaust zu." });
     }
     this.send(ws, { type: "authok", name: r.name, created: r.created });
+    if (this.chatLog?.length) this.send(ws, { type: "chatlog", list: this.chatLog });
   }
 
   // Bilanz/Kakis mit der zentralen Registry abgleichen
@@ -439,14 +441,30 @@ class TableBase extends DurableObject {
         if (!pid) throw new this.G.GameError("Bitte erst beitreten.");
         if (msg.type === "join") await this.join(ws, pid, msg.name, msg.pin);
         else if (msg.type === "ping") { this.send(ws, { type: "pong", now: Date.now() }); return; }
-        else if (msg.type === "chat") {
-          // Schnellchat: nur feste Einträge, nur wer am Tisch sitzt, höchstens alle 1,2 s. Wird nicht gespeichert.
-          const id = String(msg.id ?? "");
+        else if (msg.type === "chat" || msg.type === "throw") {
+          // Schnellchat, freier Text und Schneebälle: nur wer am Tisch sitzt, mit Bremse. Nichts davon wird gespeichert.
           const t = Date.now();
           this.chatT ??= new Map();
-          if (!CHAT_BY_ID.has(id) || !this.state.players.some((p) => p.id === pid) || t - (this.chatT.get(pid) ?? 0) < 1200) return;
-          this.chatT.set(pid, t);
-          for (const o of this.ctx.getWebSockets()) if (o.deserializeAttachment()?.pid) this.send(o, { type: "chat", pid, id });
+          if (!this.state.players.some((p) => p.id === pid)) return;
+          const key = `${msg.type}:${pid}`;
+          if (t - (this.chatT.get(key) ?? 0) < (msg.type === "throw" ? 900 : 1200)) return;
+          let out;
+          if (msg.type === "throw") {
+            const to = String(msg.to ?? "");
+            if (to === pid || !this.state.players.some((p) => p.id === to)) return;
+            out = { type: "throw", from: pid, to };
+          } else if (msg.text != null) {
+            const text = String(msg.text).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
+            if (!text) return;
+            out = { type: "chat", pid, text, at: t };
+            (this.chatLog ??= []).push(out); if (this.chatLog.length > 40) this.chatLog.shift();
+          } else {
+            const id = String(msg.id ?? "");
+            if (!CHAT_BY_ID.has(id)) return;
+            out = { type: "chat", pid, id, at: t };
+          }
+          this.chatT.set(key, t);
+          for (const o of this.ctx.getWebSockets()) if (o.deserializeAttachment()?.pid) this.send(o, out);
           return;
         }
         else if (msg.type === "boards") {

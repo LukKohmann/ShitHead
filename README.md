@@ -16,6 +16,12 @@ Euer Spieletisch im Browser: **Shithead**, **Glaskugel** und **Cambio** – mit 
 ## Shithead in 3D
 Shithead startet in einer 3D-Ansicht aus der Ich-Perspektive: runder Tisch, Avatare mit Profilfoto, Karten fliegen von den Mitspielern auf den Stapel, Verbrennen mit Funken, Aufnehmen mit Wackler, und am Ende wird der Shithead per Toilette weggespült. Bedienung: Karte antippen (nochmal tippen = legen) oder nach oben wischen. Ton und Umschalter auf 2D gibt es oben bzw. im Menü (☰). Geräte ohne 3D-Unterstützung bekommen automatisch die 2D-Ansicht.
 
+## Shithead: Länder, Chat, Schneebälle
+- **Land vor jeder Runde:** In der Tauschphase wählt jeder Italien 🇮🇹, Österreich 🇦🇹 oder Deutschland 🇩🇪 – erst dann geht „Bereit“. Die Figur sieht danach aus: Fan-Schminke in Landesfarben auf den Wangen und Schal. Italien: schwarze Locken, Sonnenbrille, Stück Pizza. Österreich: Tirolerhut mit Feder, Wiener Schnitzel. Deutschland: blond, Maßkrug. Die Flagge steht auch am Namensschild.
+- **Schnellchat in der Landessprache:** Sprüche gibt es auf Deutsch, Österreichisch und Italienisch („Oida!“, „Mamma mia!“, „Ordnung muss sein!“). Jeder sieht die Auswahl in seiner Sprache, die Blase erscheint in der Sprache des Absenders.
+- **Freier Text:** Im Chat-Fenster (💬) kann man schreiben (bis 140 Zeichen). Der Verlauf steht oben im Fenster; wer neu dazukommt, sieht die letzten geschriebenen Nachrichten.
+- **Schneebälle:** Mitspieler antippen (3D: die Figur, 2D: Name/Bild) → Schneeball fliegt. Trifft er dich, klatscht er auf den Bildschirm. Abschaltbar im Menü (☰ → „Schneebälle“) – gilt für dieses Gerät: dann wirfst du keine und siehst keine.
+
 ## Shithead 3D im TrickTrack-Look
 Tisch, Figuren und Licht sind aus TrickTrack übernommen (das 3D-Brettspiel von Lukas' Bruder): quadratisches Furnierbrett mit Messingadern und Windrose, Filzband und Holzrahmen, Dielentisch im Lampenlicht. Die Mitspieler sind dieselben Figuren wie dort – gezeichnetes Gesicht (blinzelt, lacht, erschrickt), Frisur, T-Shirt in Spielerfarbe mit dem Profilfoto als Aufdruck, Karten in der Hand. Sie schauen zum Spieler am Zug, holen beim Legen aus, jubeln beim Fertigwerden und lachen, wenn jemand aufnehmen muss.
 - **Sitzordnung:** Du vorne, die anderen links, hinten (bis zu drei nebeneinander) und rechts. Hochkant sitzen alle hinter dem Tisch, damit er die volle Breite bekommt.

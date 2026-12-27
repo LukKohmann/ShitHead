@@ -17,7 +17,7 @@ function setup(n) {
   G.startRound(s, s.hostId);
   return s;
 }
-function startPlaying(s) { for (const p of s.players) G.setReady(s, p.id); }
+function startPlaying(s) { for (const p of s.players) { G.setNat(s, p.id, "de"); G.setReady(s, p.id); } }
 
 function simulate(n, cfg) {
   const s = G.createRoom("T");
@@ -282,7 +282,7 @@ test("Kakis: Shithead wird mit Namen für die Besetzung vermerkt", () => {
     const s = G.createRoom("T");
     G.addPlayer(s, "dddddddd1", "Raffi"); G.addPlayer(s, "dddddddd2", "Demi"); G.addPlayer(s, "dddddddd3", "Lauren");
     G.startRound(s, "dddddddd1");
-    for (const p of s.players) G.setReady(s, p.id, true);
+    for (const p of s.players) { G.setNat(s, p.id, "it"); G.setReady(s, p.id, true); }
     let guard = 0;
     while (s.phase === "playing" && guard++ < 20000) {
       const p = s.players[s.current];
