@@ -1,5 +1,6 @@
-// Tisch und Raum im Stil von TrickTrack (Spiel von Lukas' Bruder): Furnierbrett mit Messingadern und Windrose,
-// Filzband, dunkler Holzrahmen, Dielentisch im Lampenlicht, Spiegelungen. Auf Kacki Royal und three.js 0.180 angepasst.
+// Tisch und Raum im Stil von TrickTrack (Spiel von Lukas' Bruder): Holzrahmen mit Messingadern, Filzband,
+// Dielentisch im Lampenlicht, Spiegelungen. Auf Kacki Royal und three.js 0.180 angepasst.
+// Kartenspiele bekommen einen schlichten Kartentisch (Filz + Schriftzug) statt des Spielbretts mit Windrose.
 import * as THREE from "./three.module.min.js";
 import { mulberry, lin } from "./tt-figur.js";
 
@@ -38,6 +39,40 @@ function flourish(g, k, sc) {
   g.beginPath(); for (const [u, v] of [[0, 1.34], [0.1, 1.02], [0, -1.3], [-0.1, 1.02]]) { const p = P(u, v); g.lineTo(p[0], p[1]); } g.closePath(); g.fill();
   for (const v of [1.52, -1.47]) { const p = P(0, v); g.beginPath(); g.arc(p[0], p[1], 0.055 * k * sc, 0, 7); g.fill(); }
 }
+// Kartentisch ohne Spielbrett: Holzrand mit Messingader, in der Mitte Filz mit eingeprägtem Schriftzug
+function drawCardTable({ felt = "#3b1d3f", title = "", sub = "KACKI ROYAL", titleZ = 0 }) {
+  const S = 2048, HALF = HALF0, k = S / (HALF * 2), cv = document.createElement("canvas"); cv.width = cv.height = S; const g = cv.getContext("2d"),
+    BR = "#e4c078", br = (a) => `rgba(228,192,120,${a})`, C = S / 2;
+  const sub2 = (x, y, w, h, r) => { g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  g.save(); rr(g, 6, 6, S - 12, S - 12, 170); g.clip();
+  const q = veneer(); for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { g.save(); g.translate(C, C); g.scale(sx, sy); g.drawImage(q, 0, 0, C + 1, C + 1); g.restore(); }
+  // Filz: Grundfarbe, feines Korn, Licht in der Mitte
+  const fi = 0.95 * k, fr = 120;
+  g.save(); g.beginPath(); sub2(fi, fi, S - 2 * fi, S - 2 * fi, fr); g.clip();
+  g.fillStyle = felt; g.fillRect(0, 0, S, S);
+  const rn = mulberry(41);
+  for (let i = 0; i < 60000; i++) { const v = rn(); g.fillStyle = v < 0.5 ? `rgba(0,0,0,${0.04 + rn() * 0.1})` : `rgba(255,255,255,${0.02 + rn() * 0.05})`; g.fillRect(rn() * S, rn() * S, 1 + rn() * 2.5, 1 + rn()); }
+  let gr = g.createRadialGradient(C, C, S * 0.05, C, C, S * 0.62); gr.addColorStop(0, "rgba(255,236,200,.16)"); gr.addColorStop(0.6, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.42)"); g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  // eingeprägter Schriftzug
+  if (title) {
+    const y = C + titleZ * k;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `800 ${Math.round(0.62 * k)}px Cinzel, "Trajan Pro", "Times New Roman", serif`;
+    g.fillStyle = "rgba(0,0,0,.35)"; g.fillText(title, C + 2, y + 3);
+    g.fillStyle = br(0.34); g.fillText(title, C, y);
+    if (sub) { g.font = `700 ${Math.round(0.26 * k)}px Cinzel, "Times New Roman", serif`; g.fillStyle = br(0.26); g.fillText(sub.split("").join(" "), C, y + 0.62 * k); }
+  }
+  g.restore();
+  // Messingader um den Filz, dunkler Holzrahmen außen
+  g.beginPath(); sub2(fi, fi, S - 2 * fi, S - 2 * fi, fr); g.strokeStyle = BR; g.lineWidth = 5; g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 6; g.shadowOffsetY = 2; g.stroke(); g.shadowBlur = 0; g.shadowOffsetY = 0;
+  g.beginPath(); sub2(fi - 12, fi - 12, S - 2 * fi + 24, S - 2 * fi + 24, fr + 12); g.strokeStyle = br(0.45); g.lineWidth = 1.6; g.stroke();
+  gr = g.createRadialGradient(C, C, S * 0.3, C, C, S * 0.75); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(14,5,0,.45)"); g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  const fw = 0.33 * k; g.beginPath(); sub2(0, 0, S, S, 170); sub2(fw, fw, S - 2 * fw, S - 2 * fw, 150); g.fillStyle = "rgba(34,15,5,.86)"; g.fill("evenodd");
+  for (const [o, w, a] of [[fw, 4.5, 0.95], [fw + 14, 1.8, 0.5]]) { g.beginPath(); sub2(o, o, S - 2 * o, S - 2 * o, 150 - (o - fw)); g.strokeStyle = br(a); g.lineWidth = w; g.stroke(); }
+  g.restore(); rr(g, 6, 6, S - 12, S - 12, 170); g.strokeStyle = BR; g.lineWidth = 9; g.stroke();
+  return cv;
+}
+
 // Brettbild in Original-Einheiten (HALF0); trackR = Radius des Richtungsrings in Original-Einheiten
 function drawBoard(trackR, pileRect) {
   const S = 2048, HALF = HALF0, k = S / (HALF * 2), cv = document.createElement("canvas"); cv.width = cv.height = S; const g = cv.getContext("2d"), X = (v) => (v + HALF) * k,
@@ -84,7 +119,8 @@ function drawBoard(trackR, pileRect) {
 }
 
 // Baut Brett, Tisch, Licht und Umgebung. HT = halbe Brettbreite in unseren Einheiten.
-export function buildRoom(scene, renderer, { HT, trackR, pileRect }) {
+// table = { felt, title, sub, titleZ } → schlichter Kartentisch (Filz) statt Spielbrett
+export function buildRoom(scene, renderer, { HT, trackR, pileRect, table }) {
   const K = HT / HALF0, HALF = HALF0, MAXA = renderer.capabilities.getMaxAnisotropy();
   renderer.toneMapping = THREE.NoToneMapping;
   scene.background = lin(0x0f0906);
@@ -102,7 +138,7 @@ export function buildRoom(scene, renderer, { HT, trackR, pileRect }) {
   const core = new THREE.PointLight(lin(0x6f86ff), 0.9 * PI, 40 * K, 1); core.position.set(0, 5 * K, 0); scene.add(core);
 
   // Brett
-  const boardTex = new THREE.CanvasTexture(drawBoard(trackR / K, pileRect && pileRect.map((v) => v / K))); boardTex.colorSpace = THREE.SRGBColorSpace; boardTex.anisotropy = MAXA;
+  const boardTex = new THREE.CanvasTexture(table ? drawCardTable({ ...table, titleZ: (table.titleZ ?? 0) / K }) : drawBoard(trackR / K, pileRect && pileRect.map((v) => v / K))); boardTex.colorSpace = THREE.SRGBColorSpace; boardTex.anisotropy = MAXA;
   const rsq = (h, r) => { const s = new THREE.Shape(); s.moveTo(-h + r, -h); s.lineTo(h - r, -h); s.quadraticCurveTo(h, -h, h, -h + r); s.lineTo(h, h - r); s.quadraticCurveTo(h, h, h - r, h); s.lineTo(-h + r, h); s.quadraticCurveTo(-h, h, -h, h - r); s.lineTo(-h, -h + r); s.quadraticCurveTo(-h, -h, -h + r, -h); return s; };
   const g = new THREE.Group(); g.scale.setScalar(K); scene.add(g);
   const slab = new THREE.Mesh(new THREE.ExtrudeGeometry(rsq(HALF, 1.73), { depth: 0.7, bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 3, curveSegments: 10 }).rotateX(-PI / 2), new THREE.MeshStandardMaterial({ color: lin(0x1e0f06), metalness: 0.2, roughness: 0.4 }));

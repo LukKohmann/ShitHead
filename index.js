@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import * as SH from "./sh-game.js";
 import * as GK from "./gk-game.js";
 import * as CB from "./cb-game.js";
+import * as ZK from "./zk-game.js";
 import { cleanName, nameKey, validName, groupKey, PIN_RE, GAMES, gameFromCode } from "./account.js";
 import { CHAT_BY_ID } from "./chat.js";
 
@@ -9,13 +10,16 @@ const ROOM_RE = /^[A-Z0-9]{4,8}$/;
 const CLEANUP_MS = 24 * 60 * 60 * 1000; // leere Räume nach 24 h löschen
 const MAX_FAILS = 5;                     // so viele falsche PINs, dann kurze Sperre
 const LOCK_MS = 10 * 60 * 1000;
-const HIGH_WINS = { glaskugel: true, cambio: false }; // Glaskugel: meiste Punkte gewinnt, Cambio: wenigste
+const HIGH_WINS = { glaskugel: true, cambio: false, zahlenkampf: false }; // Glaskugel: meiste Punkte gewinnt, Cambio & Zahlenkampf: wenigste
+const ROOM_TTL = 12 * 60 * 60 * 1000;   // Einträge in der Tischliste werden nach 12 h ohne Lebenszeichen gelöscht …
+const ROOM_FRESH = 25 * 60 * 1000;      // … und schon nach 25 Minuten nicht mehr angezeigt (Handy weg, ohne sich abzumelden)
+const ROOM_BEAT = 10 * 60 * 1000;       // solange jemand verbunden ist, meldet sich der Tisch mindestens so oft
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
 });
 const registry = (env) => env.REGISTRY.get(env.REGISTRY.idFromName("global"));
-const ROOM_BINDING = { shithead: "GAME_ROOM", glaskugel: "GLASKUGEL_ROOM", cambio: "CAMBIO_ROOM" };
+const ROOM_BINDING = { shithead: "GAME_ROOM", glaskugel: "GLASKUGEL_ROOM", cambio: "CAMBIO_ROOM", zahlenkampf: "ZAHLENKAMPF_ROOM" };
 
 // Vergleich ohne Zeit-Verrat (für den Admin-Schlüssel)
 function sameText(a, b) {
@@ -29,7 +33,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // /ws/<spiel>/<CODE>  (alte Shithead-Links: /ws/<CODE>)
-    const m = url.pathname.match(/^\/ws\/(?:(shithead|glaskugel|cambio)\/)?([A-Za-z0-9]+)$/);
+    const m = url.pathname.match(/^\/ws\/(?:(shithead|glaskugel|cambio|zahlenkampf)\/)?([A-Za-z0-9]+)$/);
     if (m) {
       const code = m[2].toUpperCase();
       const game = m[1] || gameFromCode(code) || "shithead";
@@ -47,6 +51,8 @@ export default {
       try { body = await request.json(); } catch {}
       return json(await registry(env).auth(body.name, body.pin));
     }
+    // Offene Tische und laufende Spiele (für die Startseite)
+    if (url.pathname === "/api/rooms") return json(await registry(env).rooms());
     // Bestenlisten eines Namens (alle Spiele)
     if (url.pathname === "/api/stats") return json(await registry(env).allFor(url.searchParams.get("name") || ""));
     // Admin: PINs nachschauen und zurücksetzen – nur mit dem geheimen ADMIN_KEY
@@ -67,7 +73,8 @@ export default {
 // Registry: EIN zentrales Durable Object für alle Konten und Bilanzen.
 //   u:<name klein>          → { name, pin, created, lastSeen, fails, lockUntil }
 //   g:<a|b|c>               → Shithead-Kakis { key, members, rounds, kakis: { name klein: n }, since, last, resets }
-//   s:<spiel>:<a|b|c>       → Glaskugel/Cambio { game, key, members, played, wins, points, best, since, last, resets }
+//   s:<spiel>:<a|b|c>       → Glaskugel/Cambio/Zahlenkampf { game, key, members, played, wins, points, best, since, last, resets }
+//   r:<CODE>                → offener oder laufender Tisch { game, code, phase, round, host, players: [{ name, on }], updated }
 // ======================================================================
 export class Registry extends DurableObject {
   get db() { return this.ctx.storage; }
@@ -195,7 +202,26 @@ export class Registry extends DurableObject {
     return {
       valid: true, exists: !!u, name: u?.name ?? cleanName(name),
       shithead: await this.groupsFor(name), glaskugel: await this.statsFor("glaskugel", name), cambio: await this.statsFor("cambio", name),
+      zahlenkampf: await this.statsFor("zahlenkampf", name),
     };
+  }
+
+  // ---------- Offene Tische (Startseite): jeder Tisch meldet sich, wenn sich Besetzung, Phase oder Online-Stand ändert
+  async roomReport(info) {
+    const code = String(info?.code ?? "");
+    if (!/^[A-Z0-9]{4,8}$/.test(code)) return;
+    if (!info.players?.length) { await this.db.delete("r:" + code); return; }
+    await this.db.put("r:" + code, { ...info, code, updated: Date.now() });
+  }
+  async roomGone(code) { await this.db.delete("r:" + String(code ?? "")); }
+  async rooms() {
+    const t = Date.now(), out = [];
+    for (const [k, r] of await this.db.list({ prefix: "r:" })) {
+      if (t - (r.updated || 0) > ROOM_TTL) { await this.db.delete(k); continue; }
+      if (!r.players.some((p) => p.on) || t - (r.updated || 0) > ROOM_FRESH) continue; // niemand mehr da → nicht anzeigen
+      out.push(r);
+    }
+    return out.sort((a, b) => (a.phase === "lobby" ? 0 : 1) - (b.phase === "lobby" ? 0 : 1) || b.updated - a.updated).slice(0, 24);
   }
 
   async admin(body) {
@@ -325,6 +351,30 @@ const ADAPTERS = {
       return true;
     },
   },
+  zahlenkampf: {
+    G: ZK,
+    rebind: swapId,
+    rename: (s, pid, name) => ZK.addPlayer(s, pid, name),
+    groupNames: ZK.groupNames,
+    dispatch(s, pid, msg) {
+      switch (msg.type) {
+        case "start": ZK.startRound(s, pid); break;
+        case "leave": ZK.leave(s, pid); break;
+        case "kick": ZK.kick(s, pid, msg.target); break;
+        case "lobby": ZK.backToLobby(s, pid); break;
+        case "nat": ZK.setNat(s, pid, String(msg.nat)); break;
+        case "flip": ZK.flip(s, pid, Number(msg.idx)); break;
+        case "drawDeck": ZK.drawDeck(s, pid); break;
+        case "takeDiscard": ZK.takeDiscard(s, pid); break;
+        case "cancelTake": ZK.cancelTake(s, pid); break;
+        case "swap": ZK.swap(s, pid, Number(msg.idx)); break;
+        case "discard": ZK.discardDrawn(s, pid); break;
+        case "vote": ZK.voteReset(s, pid, msg.on !== false); break;
+        default: return false;
+      }
+      return true;
+    },
+  },
 };
 
 class TableBase extends DurableObject {
@@ -369,6 +419,22 @@ class TableBase extends DurableObject {
     this.state.lastActivity = Date.now();
     await this.ctx.storage.put("state", this.state);
     await this.ctx.storage.setAlarm(this.G.nextDeadline(this.state) ?? Date.now() + CLEANUP_MS);
+    await this.report();
+  }
+  // Für die Liste „Offene Tische“ auf der Startseite: nur melden, wenn sich etwas Sichtbares geändert hat
+  async report(exclude) {
+    const s = this.state;
+    if (!s?.code) return;
+    const online = this.online(exclude);
+    const info = {
+      game: this.game, code: s.code, phase: s.phase, round: s.round ?? 0,
+      host: s.players.find((p) => p.id === s.hostId)?.name ?? null,
+      players: s.players.filter((p) => !p.gone).map((p) => ({ name: p.name, on: online.has(p.id) })),
+    };
+    const key = JSON.stringify(info), t = Date.now();
+    if (key === this.repKey && t - (this.repT || 0) < ROOM_BEAT) return;
+    this.repKey = key; this.repT = t;
+    try { await this.reg.roomReport(info); } catch (e) { console.error(e); this.repKey = null; }
   }
   runBots() {
     if (this.A.bots) for (let i = 0; i < 200 && this.G.botStep(this.state); i++);
@@ -440,7 +506,7 @@ class TableBase extends DurableObject {
         const pid = att.pid;
         if (!pid) throw new this.G.GameError("Bitte erst beitreten.");
         if (msg.type === "join") await this.join(ws, pid, msg.name, msg.pin);
-        else if (msg.type === "ping") { this.send(ws, { type: "pong", now: Date.now() }); return; }
+        else if (msg.type === "ping") { this.send(ws, { type: "pong", now: Date.now() }); await this.report(); return; }
         else if (msg.type === "chat" || msg.type === "throw") {
           // Schnellchat, freier Text und Schneebälle: nur wer am Tisch sitzt, mit Bremse. Nichts davon wird gespeichert.
           const t = Date.now();
@@ -488,9 +554,9 @@ class TableBase extends DurableObject {
 
   async webSocketClose(ws) {
     try { ws.close(1000); } catch {}
-    if (this.state) this.broadcast(ws);
+    if (this.state) { this.broadcast(ws); await this.report(ws); }
   }
-  async webSocketError(ws) { if (this.state) this.broadcast(ws); }
+  async webSocketError(ws) { if (this.state) { this.broadcast(ws); await this.report(ws); } }
 
   async alarm() {
     const s = this.state;
@@ -505,6 +571,7 @@ class TableBase extends DurableObject {
     const dl = this.G.nextDeadline(s);
     if (dl) { await this.ctx.storage.setAlarm(dl); return; }
     if (this.ctx.getWebSockets().length === 0 && Date.now() - (s.lastActivity || 0) > CLEANUP_MS - 60000) {
+      try { await this.reg.roomGone(s.code); } catch {}
       await this.ctx.storage.deleteAll();
       this.state = null;
       return;
@@ -517,3 +584,4 @@ class TableBase extends DurableObject {
 export class GameRoom extends TableBase { constructor(ctx, env) { super(ctx, env, "shithead"); } }
 export class GlaskugelRoom extends TableBase { constructor(ctx, env) { super(ctx, env, "glaskugel"); } }
 export class CambioRoom extends TableBase { constructor(ctx, env) { super(ctx, env, "cambio"); } }
+export class ZahlenkampfRoom extends TableBase { constructor(ctx, env) { super(ctx, env, "zahlenkampf"); } }

@@ -62,7 +62,7 @@
   </section>
 
   <section id="stats" hidden>
-    <h2>Glaskugel &amp; Cambio: Bilanz pro Besetzung</h2>
+    <h2>Glaskugel, Cambio &amp; Zahlenkampf: Bilanz pro Besetzung</h2>
     <div id="slist"></div>
   </section>
 </main>
@@ -84,7 +84,7 @@
     try {
       const { users, groups, stats = [] } = await api({ op: "list" });
       $("login").hidden = true; $("users").hidden = false; $("groups").hidden = false; $("stats").hidden = false;
-      const GAME = { glaskugel: ["Glaskugel", "Partie", "Partien"], cambio: ["Cambio", "Runde", "Runden"] };
+      const GAME = { glaskugel: ["Glaskugel", "Partie", "Partien"], cambio: ["Cambio", "Runde", "Runden"], zahlenkampf: ["Zahlenkampf", "Partie", "Partien"] };
       $("slist").innerHTML = stats.map((g) => `<div class="grp">
         <div class="row" style="justify-content:space-between"><b>${esc(GAME[g.game]?.[0] ?? g.game)} · ${esc(g.members.join(", "))}</b><span>${g.played} ${g.played === 1 ? GAME[g.game]?.[1] : GAME[g.game]?.[2]} · zuletzt ${date(g.last)}</span></div>
         <div class="kk">${g.members.map((n) => { const k = n.toLocaleLowerCase("de"); return `<span>${esc(n)}: <b>🏆 ${g.wins[k] ?? 0}</b> · Ø ${g.played ? Math.round(((g.points[k] ?? 0) / g.played) * 10) / 10 : 0}</span>`; }).join("")}</div>

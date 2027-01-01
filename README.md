@@ -1,11 +1,22 @@
 # Kacki Royal 👑💩
 
-Euer Spieletisch im Browser: **Shithead**, **Glaskugel** und **Cambio** – mit gemeinsamen Konten (Name + 4-stellige PIN), Profilbildern und einer Bilanz für jede Besetzung. Läuft komplett auf Cloudflare (Workers + Durable Objects), im Free-Plan kostenlos.
+Euer Spieletisch im Browser: **Shithead**, **Glaskugel**, **Cambio** und **Zahlenkampf** – mit gemeinsamen Konten (Name + 4-stellige PIN), Profilbildern und einer Bilanz für jede Besetzung. Läuft komplett auf Cloudflare (Workers + Durable Objects), im Free-Plan kostenlos.
 
 ## So funktioniert's
 1. Startseite öffnen, Spiel antippen, Name + PIN eingeben → **Tisch eröffnen**.
 2. Einladungslink teilen. Wer den Link öffnet, meldet sich mit Name + PIN an und sitzt am Tisch.
-3. Oder auf der Startseite den **Code** eingeben. Der erste Buchstabe verrät das Spiel: **S**… Shithead, **G**… Glaskugel, **C**… Cambio.
+3. Oder auf der Startseite den **Code** eingeben. Der erste Buchstabe verrät das Spiel: **S**… Shithead, **G**… Glaskugel, **C**… Cambio, **Z**… Zahlenkampf.
+4. **Gerade am Tisch:** Die Startseite zeigt live alle offenen Lobbys und laufenden Spiele (mit Namen und wer online ist). Antippen = hinsetzen, weiterspielen oder zuschauen. Sind Name und PIN schon eingetippt, sitzt man direkt am Tisch. Ein Tisch verschwindet aus der Liste, sobald niemand mehr verbunden ist.
+
+## Zahlenkampf
+Kartenspiel nach Skyjo-Art, 2–6 Spieler, in 3D (gleicher Tisch und gleiche Figuren wie Shithead) oder 2D.
+- **Karten:** 150 Stück – 5× −2, 10× −1, 15× 0, je 10× 1 bis 12. Farbe nach Wert: dunkelblau (−2, −1), hellblau (0), grün (1–4), gelb (5–8), rot (9–12).
+- **Vor jeder Runde:** Land wählen (wie bei Shithead, mit Klischee-Figur) und zwei eigene Karten aufdecken. Erste Runde: höchste Summe fängt an. Danach fängt an, wer die letzte Runde beendet hat.
+- **Zug (im Uhrzeigersinn):** Stapel antippen → die Karte gegen eine eigene tauschen (Karte antippen) oder abwerfen (Ablage antippen) und eine verdeckte aufdecken. Oder die Ablage antippen → gegen eine eigene Karte tauschen (zurücklegen geht, solange man noch nicht getauscht hat). Die gezogene Karte sehen alle.
+- **Spalte weg:** Drei gleiche offene Karten übereinander fliegen auf die Ablage und zählen nicht mehr – auch beim Aufdecken am Rundenende.
+- **Rundenende:** Wer alles offen hat, beendet die Runde – jeder andere ist noch genau einmal dran. Dann wird alles aufgedeckt. Wer beendet hat und nicht allein vorne liegt, zahlt doppelt (nur bei positiven Punkten).
+- **Partie-Ende:** sobald jemand 100 Punkte hat. Wenigste Gesamtpunkte gewinnt.
+- Chat, Schneebälle und Länder wie bei Shithead. Ist jemand weg, nimmt ihn der Gastgeber im Menü (☰) aus der Partie.
 
 ## Konten
 - Jeder Name ist ein Konto (Groß-/Kleinschreibung egal). Beim ersten Mal wählt man eine PIN, danach gibt man sie bei jedem Tisch ein. Wer nur kurz die Verbindung verliert, kommt ohne PIN wieder rein.
@@ -23,7 +34,7 @@ Shithead startet in einer 3D-Ansicht aus der Ich-Perspektive: runder Tisch, Avat
 - **Schneebälle:** Mitspieler antippen (3D: die Figur, 2D: Name/Bild) → Schneeball fliegt. Trifft er dich, klatscht er auf den Bildschirm. Abschaltbar im Menü (☰ → „Schneebälle“) – gilt für dieses Gerät: dann wirfst du keine und siehst keine.
 
 ## Shithead 3D im TrickTrack-Look
-Tisch, Figuren und Licht sind aus TrickTrack übernommen (das 3D-Brettspiel von Lukas' Bruder): quadratisches Furnierbrett mit Messingadern und Windrose, Filzband und Holzrahmen, Dielentisch im Lampenlicht. Die Mitspieler sind dieselben Figuren wie dort – gezeichnetes Gesicht (blinzelt, lacht, erschrickt), Frisur, T-Shirt in Spielerfarbe mit dem Profilfoto als Aufdruck, Karten in der Hand. Sie schauen zum Spieler am Zug, holen beim Legen aus, jubeln beim Fertigwerden und lachen, wenn jemand aufnehmen muss.
+Figuren und Licht sind aus TrickTrack übernommen (das 3D-Brettspiel von Lukas' Bruder): Holzrahmen mit Messingadern, Filzband, Dielentisch im Lampenlicht. Statt des Spielbretts gibt es bei Shithead und Zahlenkampf einen schlichten Kartentisch mit Filz (Shithead pflaumenfarben, Zahlenkampf petrol) und eingeprägtem Namen. Die Mitspieler sind dieselben Figuren wie dort – gezeichnetes Gesicht (blinzelt, lacht, erschrickt), Frisur, T-Shirt in Spielerfarbe mit dem Profilfoto als Aufdruck, Karten in der Hand. Sie schauen zum Spieler am Zug, holen beim Legen aus, jubeln beim Fertigwerden und lachen, wenn jemand aufnehmen muss.
 - **Sitzordnung:** Du vorne, die anderen links, hinten (bis zu drei nebeneinander) und rechts. Hochkant sitzen alle hinter dem Tisch, damit er die volle Breite bekommt.
 - **Keine Überschneidungen:** Die drei Tischkarten jedes Spielers liegen auf einer farbigen Unterlage in seiner Farbe. Die Reihen werden vor dem Zeichnen auf Überschneidung geprüft und bei Bedarf kleiner gemacht. Namensschilder weichen sich gegenseitig und den Bedienelementen aus.
 - **Kamera:** passt Tisch, Figuren und Schilder automatisch in den freien Bereich zwischen oberer Leiste und Hand ein.
@@ -54,6 +65,7 @@ Jede genaue Spielerkombination hat ihre eigene Bilanz – pro Spiel:
 | Shithead | wie oft jemand welcher **Platz** war – Letzter = 💩 **Kaki** |
 | Glaskugel | jede fertige Partie: **Siege** (meiste Punkte), Ø Punkte, Rekord |
 | Cambio | jede Runde: **Siege** (wenigste Punkte), Ø Punkte, beste Runde |
+| Zahlenkampf | jede fertige Partie (bis 100): **Siege** (wenigste Punkte), Ø Punkte, beste Partie |
 
 Zu sehen in der Lobby, am Ende einer Runde/Partie, im Menü unter „Bestenliste“ und auf der Startseite (Name eintippen). Zurücksetzen geht nur **einstimmig**: alle am Tisch tippen „Für Neustart stimmen“.
 
@@ -68,7 +80,7 @@ Läuft im Cloudflare-Worker **`shithead`** (der Name muss so bleiben – dort li
 |---|---|
 | `index.html`, `hub.js`, `hub.css` | Startseite Kacki Royal |
 | `account.js` | Gemeinsame Konten, Profilbilder, Anmeldefelder, Bilanz-Anzeige |
-| `index.js` | Cloudflare Worker: Tische aller Spiele + zentrale Registry (Konten & Bilanzen) |
+| `index.js` | Cloudflare Worker: Tische aller Spiele + zentrale Registry (Konten, Bilanzen, Liste der offenen Tische) |
 | `shithead.html`, `sh-*.js`, `sh-style.css` | Shithead (`sh-3d.js` = 3D-Ansicht) |
 | `tt-figur.js`, `tt-raum.js` | Figuren und Tisch im TrickTrack-Look (aus dem Spiel von Lukas' Bruder übernommen) |
 | `fun.js`, `chat.js` | Aufnehm-Gags, Schnellchat-Blasen, Richtungswechsel (`chat.js` auch vom Server benutzt) |
@@ -77,6 +89,7 @@ Läuft im Cloudflare-Worker **`shithead`** (der Name muss so bleiben – dort li
 | `three.module.min.js`, `three.core.min.js` | 3D-Bibliothek Three.js |
 | `glaskugel.html`, `gk-*.js`, `gk-style.css` | Glaskugel (`gk-3d.js` = 3D-Ansicht) |
 | `cambio.html`, `cb-*.js`, `cb-style.css` | Cambio (`cb-3d.js` = 3D-Ansicht) |
+| `zahlenkampf.html`, `zk-*.js`, `zk-style.css` | Zahlenkampf (`zk-3d.js` = 3D-Ansicht, `zk-cards.js` = Karten & Farben; nutzt auch `sh-style.css`) |
 | `admin.html` | Admin-Seite |
 | `*-game.js` | Spiellogik (läuft nur auf dem Server) |
 | `.assetsignore` | Sorgt dafür, dass nur die Webseiten-Dateien öffentlich sind |

@@ -69,7 +69,8 @@ export function createTable3D(host, api) {
   scene.add(camera);
   const handGroup = new THREE.Group();
   camera.add(handGroup);
-  const room = buildRoom(scene, renderer, { HT, trackR: CHEV_R, pileRect: [-1.75, -0.55, 1.55, 1.05] });
+  // Kartentisch mit Filz – kein Spielbrett (die Richtungspfeile laufen direkt über den Filz)
+  const room = buildRoom(scene, renderer, { HT, table: { felt: "#3b1d3f", title: "SHITHEAD", titleZ: 1.75 } });
 
   // Richtungspfeile: laufen im Messingring um die Tischmitte, zwischen „ist dran“ und „als Nächstes“ leuchten sie hell
   const chevGeo = (() => { const sh = new THREE.Shape(); sh.moveTo(-0.13, -0.13); sh.lineTo(0.03, 0); sh.lineTo(-0.13, 0.13); sh.lineTo(-0.05, 0.13); sh.lineTo(0.11, 0); sh.lineTo(-0.05, -0.13); sh.closePath(); return new THREE.ShapeGeometry(sh); })();

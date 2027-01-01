@@ -6,8 +6,9 @@ export const GAMES = {
   shithead: { name: "Shithead", letter: "S", path: "/shithead", players: "2–6" },
   glaskugel: { name: "Glaskugel", letter: "G", path: "/glaskugel", players: "2–6" },
   cambio: { name: "Cambio", letter: "C", path: "/cambio", players: "2–4" },
+  zahlenkampf: { name: "Zahlenkampf", letter: "Z", path: "/zahlenkampf", players: "2–6" },
 };
-// Der erste Buchstabe des Tischcodes verrät das Spiel (S…, G…, C…)
+// Der erste Buchstabe des Tischcodes verrät das Spiel (S…, G…, C…, Z…)
 export const gameFromCode = (code) => Object.keys(GAMES).find((g) => GAMES[g].letter === String(code || "")[0]) ?? null;
 export function newCode(game) {
   const al = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -93,6 +94,7 @@ export function readAuthForm(form) {
 const STAT_TXT = {
   glaskugel: { one: "Partie", many: "Partien", best: "Rekord", rule: "Gezählt wird jede fertig gespielte Partie. Sieg = meiste Punkte." },
   cambio: { one: "Runde", many: "Runden", best: "Beste", rule: "Gezählt wird jede Runde. Sieg = wenigste Punkte." },
+  zahlenkampf: { one: "Partie", many: "Partien", best: "Beste", rule: "Gezählt wird jede fertige Partie (bis jemand 100 Punkte hat). Sieg = wenigste Punkte." },
 };
 export function fmtDate(t) {
   if (!t) return "";

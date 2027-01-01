@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test sh-game.test.js gk-game.test.js cb-game.test.js"
+    "test": "node --test sh-game.test.js gk-game.test.js cb-game.test.js zk-game.test.js"
   },
   "devDependencies": {
     "wrangler": "^4"

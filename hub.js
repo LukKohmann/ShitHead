@@ -13,7 +13,7 @@ if (oldCode) location.replace(`${GAMES[gameFromCode(oldCode) || "shithead"].path
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ui = {
   game: GAMES[params.get("spiel")] ? params.get("spiel") : (() => { try { return localStorage.getItem("kr_game"); } catch { return null; } })() || "shithead",
-  f: {}, info: null, err: null, busy: false, stats: null,
+  f: {}, info: null, err: null, busy: false, stats: null, rooms: [],
 };
 let myName = sharedName();
 
@@ -21,6 +21,7 @@ const BLURB = {
   shithead: "Werd deine Karten los – wer zuletzt noch welche hat, ist der Shithead und kassiert ein Kaki.",
   glaskugel: "Sag voraus, wie viele Stiche du holst. Mit Drache, Fee, Bombe & Co. – oder ganz klassisch.",
   cambio: "Merk dir deine Karten, tausch clever und ruf „Cambio!“ – wenigste Punkte gewinnen.",
+  zahlenkampf: "Zwölf Karten von −2 bis 12: tauschen, aufdecken, drei gleiche in einer Spalte abräumen. Bei 100 ist Schluss.",
 };
 
 function toast(text, kind = "info") {
@@ -55,12 +56,13 @@ function tile(key) {
 function art(key) {
   if (key === "shithead") return `<span class="fan"><i></i><i></i><i></i></span><span class="poo">💩</span>`;
   if (key === "glaskugel") return `<span class="orb"></span>`;
+  if (key === "zahlenkampf") return `<span class="nums"><i class="n1">−2</i><i class="n2">5</i><i class="n3">12</i><i class="n4">0</i><i class="n5">7</i><i class="n6">7</i></span>`;
   return `<span class="grid4"><i></i><i></i><i></i><i></i></span>`;
 }
 
 function statsView() {
   const st = ui.stats;
-  if (!st || !st.exists) return `<section class="boards hint"><h2>🏆 Bestenlisten</h2><p class="sub">Gib deinen Namen ein – dann siehst du hier, wie es in jeder Besetzung bisher lief: Kakis in Shithead, Siege in Glaskugel und Cambio.</p></section>`;
+  if (!st || !st.exists) return `<section class="boards hint"><h2>🏆 Bestenlisten</h2><p class="sub">Gib deinen Namen ein – dann siehst du hier, wie es in jeder Besetzung bisher lief: Kakis in Shithead, Siege in Glaskugel, Cambio und Zahlenkampf.</p></section>`;
   const g = ui.game;
   const list = st[g] || [];
   const groups = list.slice(0, 4).map((grp) => {
@@ -69,7 +71,7 @@ function statsView() {
       return groupCard(grp.members, `${grp.rounds} ${grp.rounds === 1 ? "Runde" : "Runden"}`, rows, "💩", true, true);
     }
     const rows = grp.members.map((n) => ({ n, v: grp.wins[nameKey(n)] || 0 })).sort((a, b) => b.v - a.v);
-    const unit = g === "glaskugel" ? (grp.played === 1 ? "Partie" : "Partien") : (grp.played === 1 ? "Runde" : "Runden");
+    const unit = g === "cambio" ? (grp.played === 1 ? "Runde" : "Runden") : (grp.played === 1 ? "Partie" : "Partien");
     return groupCard(grp.members, `${grp.played} ${unit}`, rows, "🏆", false);
   }).join("");
   const label = g === "shithead" ? "Kakis (wie oft Shithead) und 🥇 erste Plätze" : "Siege";
@@ -100,6 +102,8 @@ function view() {
       <p class="tag">Euer Spieletisch für den Abend. Spiel aussuchen, anmelden, Link in die Gruppe – los geht's.</p>
     </header>
 
+    ${roomsView()}
+
     <section class="pick" role="radiogroup" aria-label="Spiel auswählen">
       ${Object.keys(GAMES).map(tile).join("")}
     </section>
@@ -114,12 +118,59 @@ function view() {
           <input class="text code grow" name="code" maxlength="8" placeholder="CODE" autocapitalize="characters" aria-label="Tischcode" value="${esc(ui.f.code ?? "")}">
           <button class="btn" type="submit" name="act" value="join" ${ui.busy ? "disabled" : ""}>Beitreten</button>
         </div>
-        <p class="fine">Der Code steht im Einladungslink. S… = Shithead, G… = Glaskugel, C… = Cambio.</p>
+        <p class="fine">Der Code steht im Einladungslink. S… = Shithead, G… = Glaskugel, C… = Cambio, Z… = Zahlenkampf.</p>
       </form>
       ${statsView()}
     </section>
     <footer class="foot"><a href="/admin">Admin</a></footer>
   </main>`;
+}
+
+// ------------------------------------------------------------------ Offene Tische (live)
+const PHASE_TXT = { swap: "tauscht", setup: "deckt auf", memorize: "merkt sich Karten", scoring: "zählt Punkte", over: "Partie vorbei" };
+function roomsView() {
+  const list = ui.rooms;
+  if (!list.length) return "";
+  const me = nameKey(ui.f.name ?? myName);
+  return `<section class="live" aria-label="Offene Tische">
+    <div class="livehead"><h2>Gerade am Tisch</h2><span class="pulse" aria-hidden="true"></span><p class="sub">Tippe einen Tisch an, um dich dazuzusetzen oder weiterzuspielen.</p></div>
+    <ul class="rooms">${list.map((r) => roomRow(r, me)).join("")}</ul>
+  </section>`;
+}
+function roomRow(r, me) {
+  const g = GAMES[r.game];
+  if (!g) return "";
+  const max = Number(String(g.players).split("–")[1]) || 6;
+  const lobby = r.phase === "lobby";
+  const mine = !!me && r.players.some((p) => nameKey(p.name) === me);
+  const full = lobby && r.players.length >= max;
+  const state = lobby ? `wartet · ${r.players.length} von ${max} Plätzen` : `läuft${r.round ? ` · Runde ${r.round}` : ""}${PHASE_TXT[r.phase] ? ` · ${PHASE_TXT[r.phase]}` : ""}`;
+  const label = mine ? "Weiterspielen" : lobby ? (full ? "Voll" : "Hinsetzen") : "Zuschauen";
+  const who = r.players.slice(0, 6).map((p) => `<span class="rp ${p.on ? "on" : ""}" title="${esc(p.name)}${p.on ? " (online)" : ""}">${av(p.name)}</span>`).join("");
+  return `<li><button class="room t-${r.game} ${lobby ? "open" : "running"} ${mine ? "mine" : ""}" data-room="${esc(r.code)}" data-game="${esc(r.game)}" ${full && !mine ? "disabled" : ""}>
+    <span class="rart" aria-hidden="true">${art(r.game)}</span>
+    <span class="rtxt"><b>${g.name}</b><span class="rstate">${esc(state)}</span><span class="rnames">${esc(r.players.map((p) => p.name).join(", "))}</span></span>
+    <span class="rwho">${who}</span>
+    <span class="rgo">${label}</span>
+  </button></li>`;
+}
+let roomsT = null, roomsKey = "";
+async function loadRooms() {
+  clearTimeout(roomsT);
+  try {
+    const list = await fetch("/api/rooms", { cache: "no-store" }).then((x) => x.json());
+    const key = JSON.stringify(list);
+    if (Array.isArray(list) && key !== roomsKey) { roomsKey = key; ui.rooms = list; render(); }
+  } catch {}
+  if (!document.hidden) roomsT = setTimeout(loadRooms, 8000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadRooms(); });
+// Tisch aus der Liste: mit Name + PIN direkt hinsetzen, sonst einfach hingehen (dort kann man sich anmelden)
+async function openRoom(game, code) {
+  const form = $app.querySelector('form[data-form="open"]');
+  const r = form ? readAuthForm(form) : { error: true };
+  if (r.error) { location.href = `${GAMES[game].path}?r=${code}`; return; }
+  await login(r, game, code);
 }
 
 // ------------------------------------------------------------------ Eingaben
@@ -145,6 +196,8 @@ $app.addEventListener("input", (e) => {
 });
 
 $app.addEventListener("click", (e) => {
+  const rm = e.target.closest("[data-room]");
+  if (rm) { openRoom(rm.dataset.game, rm.dataset.room); return; }
   const t = e.target.closest("[data-game]");
   if (!t) return;
   ui.game = t.dataset.game;
@@ -163,7 +216,11 @@ $app.addEventListener("submit", async (e) => {
     if (code.length < 4) { ui.err = "Gib den Tischcode ein (steht im Einladungslink)."; render(); return; }
     game = gameFromCode(code) || game;
   } else code = newCode(game);
-  // PIN hier schon prüfen – dann steht ein Fehler direkt unter dem Feld
+  await login(r, game, code);
+});
+
+// PIN hier schon prüfen – dann steht ein Fehler direkt unter dem Feld
+async function login(r, game, code) {
   ui.busy = true; ui.err = null; render();
   let res;
   try {
@@ -174,11 +231,12 @@ $app.addEventListener("submit", async (e) => {
   setSharedName(res.name);
   setPendingAuth(game, code, res.name, r.pin);
   location.href = `${GAMES[game].path}?r=${code}`;
-});
+}
 
 if (!oldCode) {
   render();
   if (myName) refreshName(myName);
+  loadRooms();
 }
 
 // ------------------------------------------------------------------ Winter-Special (24.–27. Dezember)
